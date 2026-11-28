@@ -315,8 +315,7 @@
         }).join("") + "</section>";
     }).join("") || '<p class="empty">Nicio centrală. Adaugă-le în <code>/data/topology.json</code>.</p>');
 
-    Live.list($("#links tbody"), PLANT.rooms.map(linkRow).join(""), forceRoom);
-    labelCells($("#links"));
+    renderLinks(forceRoom);
   }
   function opt(value, label, selected) {
     return '<option value="' + esc(value) + '"' + (selected ? " selected" : "") + ">" + esc(label) + "</option>";
@@ -326,7 +325,77 @@
   function select(r, field, options) {
     return '<select data-room="' + esc(r.room_id) + '" data-field="' + field + '" aria-label="' + (FIELD_NAME[field] || field) + " " + esc(r.name) + '">' + options + "</select>" + guessTag(r, field);
   }
-  function linkRow(r) {
+  // ------------------------------------------------------------ rooms: search, filter, collapsed rows
+  // Each room is one summary row (name, comfort target, temperature now); its settings open in a second row.
+  var LINK_FILTER = "running", LINK_Q = "", LINK_OPEN = {};
+  try {
+    LINK_FILTER = sessionStorage.getItem("rcp-plant-filter") || "running";
+    LINK_Q = sessionStorage.getItem("rcp-plant-q") || "";
+    LINK_OPEN = JSON.parse(sessionStorage.getItem("rcp-plant-open") || "{}");
+  } catch (e) { /* ignore */ }
+  $("#link-q").value = LINK_Q;
+  function circuitOf(r) {
+    for (var i = 0; i < PLANT.boilers.length; i++) {
+      var c = PLANT.boilers[i].circuits.filter(function (x) { return x.entity_id === r.circuit; })[0];
+      if (c) return { boiler: PLANT.boilers[i], circuit: c };
+    }
+    return null;
+  }
+  function running(r) { var c = r.circuit && circuitOf(r); return !!(c && c.circuit.open); }
+  var LINK_TESTS = {
+    running: running,
+    all: function () { return true; },
+    unlinked: function (r) { return r.category !== "none" && !r.circuit; },
+    issues: function (r) { return (r.issues || []).length > 0; }
+  };
+  function linkHaystack(r) {
+    var c = r.circuit && circuitOf(r);
+    return fold([r.name, r.subtitle, r.room_id, r.circuit, r.valve, r.temperature, CATEGORY[r.category],
+      c && c.boiler.name, c && c.circuit.name].join(" "));
+  }
+  function fold(v) { return String(v == null ? "" : v).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase(); }
+  function renderLinks(force) {
+    if (!LINK_TESTS[LINK_FILTER]) LINK_FILTER = "running";
+    var words = fold(LINK_Q).split(/\s+/).filter(Boolean);
+    var shown = PLANT.rooms.filter(function (r) {
+      if (!LINK_TESTS[LINK_FILTER](r)) return false;
+      var h = linkHaystack(r);
+      return words.every(function (w) { return h.indexOf(w) !== -1; });
+    });
+    var empty = LINK_FILTER === "running" && !words.length
+      ? 'Niciun circuit nu încălzește acum. <button type="button" class="small" data-lf="all">Arată toate camerele</button>'
+      : 'Nicio cameră nu se potrivește. <button type="button" class="small" data-link-clear>Șterge căutarea și filtrul</button>';
+    Live.list($("#links tbody"), shown.map(linkRows).join("") || '<tr class="nomatch"><td colspan="4">' + empty + "</td></tr>",
+      force ? [force, force + ":settings"] : null);
+    labelCells($("#links"));
+    document.querySelectorAll("#link-chips button[data-lf]").forEach(function (b) {
+      var f = b.getAttribute("data-lf");
+      if (!b.hasAttribute("data-label")) b.setAttribute("data-label", b.textContent);
+      b.classList.toggle("on", f === LINK_FILTER);
+      Live.html(b, esc(b.getAttribute("data-label")) + (f === "all" ? "" : "<b>" + PLANT.rooms.filter(LINK_TESTS[f]).length + "</b>"));
+    });
+    $("#link-count").textContent = shown.length === PLANT.rooms.length ? PLANT.rooms.length + " camere"
+      : shown.length + " din " + PLANT.rooms.length + " camere";
+  }
+  function targetText(r) {
+    if (r.category === "none") return '<span class="muted">nu se încălzește</span>';
+    if (r.category === "frost") return '<span class="muted">doar antiîngheț</span>';
+    return r.comfort != null ? "<b>" + num(r.comfort) + " °C</b>" : num(PLANT.default_target) + ' °C <span class="muted">implicit</span>';
+  }
+  function linkRows(r) {
+    var open = !!LINK_OPEN[r.room_id], heat = running(r);
+    var issues = (r.issues || []).map(function (i) { return '<span class="issue">' + esc(ISSUE[i] || i.replace(/_/g, " ")) + "</span>"; }).join(" ");
+    var c = r.circuit && circuitOf(r);
+    var summary = '<tr data-key="' + esc(r.room_id) + '" class="lsum' + (open ? " open" : "") + (heat ? " heating" : "") + '">' +
+      '<td class="lname"><b>' + esc(r.name) + "</b>" + (heat ? ' <span class="heat-on" title="Circuitul încălzește">●</span>' : "") +
+        '<div class="muted">' + esc(r.subtitle || "") + (c ? (r.subtitle ? " · " : "") + esc(c.circuit.name) : "") + "</div>" + issues + "</td>" +
+      '<td class="mono">' + targetText(r) + "</td>" +
+      '<td class="mono">' + (r.temp_now == null ? '<span class="muted">–</span>' : "<b>" + num(r.temp_now) + " °C</b>") + "</td>" +
+      '<td class="lmore"><button type="button" class="small more" data-link-more="' + esc(r.room_id) + '" aria-expanded="' + open + '">' +
+        (open ? "Mai puțin ▴" : "Setări ▾") + "</button></td></tr>";
+    return summary + (open ? linkSettings(r) : "");
+  }
+  function linkSettings(r) {
     var boilers = opt("", "–", !r.boiler) + PLANT.boilers.map(function (b) { return opt(b.id, b.name, b.id === r.boiler); }).join("");
     var circuits = opt("", "–", !r.circuit) + PLANT.boilers.filter(function (b) { return !r.boiler || b.id === r.boiler; })
       .map(function (b) { return b.circuits.map(function (c) { return opt(c.entity_id, (r.boiler ? "" : b.name + " · ") + circuitLabel(c), c.entity_id === r.circuit); }).join(""); }).join("");
@@ -335,16 +404,40 @@
     if (r.temperature && sensorList.indexOf(r.temperature) === -1) sensorList.unshift(r.temperature);
     var sensors = opt("", "–", !r.temperature) + sensorList.map(function (e) { return opt(e, e, e === r.temperature); }).join("");
     var cats = Object.keys(CATEGORY).map(function (k) { return opt(k, CATEGORY[k], k === r.category); }).join("");
-    var issues = (r.issues || []).map(function (i) { return '<span class="issue">' + esc(ISSUE[i] || i.replace(/_/g, " ")) + "</span>"; }).join(" ");
-    return '<tr data-key="' + esc(r.room_id) + '"><td><b>' + esc(r.name) + '</b><div class="muted">' + esc(r.subtitle) + "</div>" + issues + "</td>" +
-      "<td>" + select(r, "boiler", boilers) + "</td>" +
-      "<td>" + select(r, "circuit", circuits) + "</td>" +
-      "<td>" + select(r, "valve", valves) + (r.valve ? '<div class="muted">' + (r.valve_open ? "deschis" : "închis") + "</div>" : "") + "</td>" +
-      "<td>" + select(r, "temperature", sensors) + "</td>" +
-      "<td>" + select(r, "category", cats) + "</td>" +
-      '<td><input type="number" step="0.5" min="5" max="30" data-room="' + esc(r.room_id) + '" data-field="comfort" value="' + (r.comfort == null ? "" : r.comfort) + '" placeholder="' + num(PLANT.default_target) + '" aria-label="Confort ' + esc(r.name) + '"> °C</td>' +
-      '<td class="mono">' + (r.temp_now == null ? "–" : num(r.temp_now) + " °C") + "</td></tr>";
+    function field(label, html) { return '<label class="lfield"><span>' + label + "</span>" + html + "</label>"; }
+    return '<tr data-key="' + esc(r.room_id) + ':settings" class="lset"><td colspan="4"><div class="lgrid">' +
+      field("Centrală", select(r, "boiler", boilers)) +
+      field("Circuit", select(r, "circuit", circuits)) +
+      field("Robinet", select(r, "valve", valves) + (r.valve ? '<small class="muted">' + (r.valve_open ? "deschis" : "închis") + "</small>" : "")) +
+      field("Senzor de temperatură", select(r, "temperature", sensors)) +
+      field("Încălzire", select(r, "category", cats)) +
+      field("Confort", '<span><input type="number" step="0.5" min="5" max="30" data-room="' + esc(r.room_id) + '" data-field="comfort" value="' +
+        (r.comfort == null ? "" : r.comfort) + '" placeholder="' + num(PLANT.default_target) + '" aria-label="Confort ' + esc(r.name) + '"> °C</span>') +
+      '<div class="mono muted lid">' + esc(r.room_id) + "</div></div></td></tr>";
   }
+  function saveLinkState() {
+    try {
+      sessionStorage.setItem("rcp-plant-filter", LINK_FILTER);
+      sessionStorage.setItem("rcp-plant-q", LINK_Q);
+      sessionStorage.setItem("rcp-plant-open", JSON.stringify(LINK_OPEN));
+    } catch (e) { /* ignore */ }
+  }
+  $("#link-q").addEventListener("input", function () { LINK_Q = this.value; saveLinkState(); if (PLANT) renderLinks(); });
+  $("#link-q").addEventListener("keydown", function (ev) { if (ev.key === "Escape") { this.value = ""; this.dispatchEvent(new Event("input")); } });
+  document.getElementById("view-plant").addEventListener("click", function (ev) {
+    var chip = ev.target.closest("button[data-lf]");
+    if (chip) { LINK_FILTER = chip.getAttribute("data-lf"); saveLinkState(); return renderLinks(); }
+    if (ev.target.closest("button[data-link-clear]")) {
+      LINK_Q = ""; $("#link-q").value = ""; LINK_FILTER = "all"; saveLinkState(); return renderLinks();
+    }
+    var more = ev.target.closest("button[data-link-more]");
+    if (more) {
+      var id = more.getAttribute("data-link-more");
+      if (LINK_OPEN[id]) delete LINK_OPEN[id]; else LINK_OPEN[id] = true;
+      saveLinkState();
+      renderLinks();
+    }
+  });
   $("#links").addEventListener("change", function (ev) {
     var el = ev.target.closest("[data-field]");
     if (!el) return;

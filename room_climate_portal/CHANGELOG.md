@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.19.0
+- **Instalație → Camere e o listă compactă**: fiecare cameră arată doar numele, ținta de confort și temperatura de
+  acum. **Setări** deschide centrala, circuitul, robinetul, senzorul, tipul de încălzire și confortul.
+- **Căutare și filtre** deasupra listei: **Circuit pornit** (implicit), **Toate**, **Fără circuit**, **Cu probleme**,
+  fiecare cu numărul de camere. Căutarea ignoră diacriticele și găsește și după centrală, circuit, robinet și senzor.
+- Filtrul, căutarea și camerele deschise se păstrează la reîncărcarea paginii.
+
 ## 0.18.1
 - **Un calendar care nu poate fi citit nu mai oprește încălzirea.** Pe 28.11 la 13:50, un calendar reîncărcat a fost
   `unavailable` o secundă; add-on-ul l-a citit exact atunci, n-a găsit niciun eveniment, a încheiat preîncălzirea și

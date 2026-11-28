@@ -115,9 +115,19 @@
   <h2>Centrale</h2>
   <div class="boilers" id="boilers"></div>
   <h2>Camere</h2>
+  <div class="filters link-filters" id="link-filters">
+    <input type="search" id="link-q" class="lq" placeholder="Caută cameră, centrală, circuit, senzor…" aria-label="Caută camere" autocomplete="off">
+    <div class="chips" id="link-chips" role="group" aria-label="Filtru camere">
+      <button type="button" data-lf="running">Circuit pornit</button>
+      <button type="button" data-lf="all">Toate</button>
+      <button type="button" data-lf="unlinked">Fără circuit</button>
+      <button type="button" data-lf="issues">Cu probleme</button>
+    </div>
+    <span class="muted" id="link-count"></span>
+  </div>
   <div class="scroll">
     <table id="links">
-      <thead><tr><th>Cameră</th><th>Centrală</th><th>Circuit</th><th>Robinet</th><th>Senzor de temperatură</th><th>Încălzire</th><th>Confort</th><th>Acum</th></tr></thead>
+      <thead><tr><th>Cameră</th><th>Țintă</th><th>Acum</th><th aria-label="Setări"></th></tr></thead>
       <tbody></tbody>
     </table>
   </div>
