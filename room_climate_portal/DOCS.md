@@ -173,6 +173,11 @@ zona camerei: un switch `*_relay` devine robinetul, senzorul de temperatură al 
 Alege o valoare ca s-o păstrezi, alege „–” ca să revii la ce a fost ghicit. **Încălzire** stabilește dacă
 o cameră urmează evenimentele din calendar, are nevoie doar de antiîngheț sau nu se încălzește deloc.
 
+Lista **Camere** arată pentru fiecare cameră doar numele, ținta de confort și temperatura de acum;
+**Setări** deschide legăturile ei. Implicit sunt afișate doar camerele de pe un circuit pornit; **Toate**,
+**Fără circuit** și **Cu probleme** schimbă filtrul, iar căutarea găsește după cameră, etaj, centrală,
+circuit, robinet sau senzor. Filtrul, căutarea și camerele deschise rămân până închizi pagina.
+
 Centralele se creează la prima pornire și se salvează în `/data/topology.json`. Se folosește doar primul
 circuit al fiecărei centrale: `climate.sala_plen1`, `climate.parter1`, `climate.etaj1` și
 `climate.demisol1`. Add-on-ul arată fiecare circuit cu numele lui din HA (un nume setat în registrul de
