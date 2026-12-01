@@ -76,39 +76,39 @@
   window.addEventListener("hashchange", show);
 
   // ------------------------------------------------------------ plant
-  var PLANT = null;
+  // Three sub-tabs: Boilers (a card per boiler, its details below or on a phone screen of their own),
+  // Rooms and sensors (the room → boiler/circuit/sensor links) and Shared settings.
+  var PLANT = null, CONTROL = null, EST = null, CTL_OPEN = {};
   var CATEGORY = { event: "După evenimentele din calendar", frost: "Doar antiîngheț", none: "Nu se încălzește" };
   function roomName(id) {
     var r = PLANT && PLANT.rooms.filter(function (x) { return x.room_id === id; })[0];
     return r ? r.name : id;
   }
   function circuitLabel(c) { return c.name + " · " + c.entity_id; }
-  function loadPlant(forceRoom) {
-    return fetch("api/plant").then(function (r) { return r.json(); }).then(function (p) {
-      PLANT = p;
+  function json(r) { return r.json(); }
+  function loadPlant(forceRoom, forceBoiler) {
+    return Promise.all([fetch("api/plant").then(json), fetch("api/control").then(json), fetch("api/estimates").then(json)]).then(function (res) {
+      PLANT = res[0]; CONTROL = res[1]; EST = res[2];
       fillCircuitFilter();
-      if (current() === "plant") { renderPlant(forceRoom); return Promise.all([loadEstimates(), loadControl()]); }
+      if (current() === "plant") renderPlant(forceRoom, forceBoiler);
     });
   }
+  function loadControl(force) { return loadPlant(null, force); }
+  function wide() { return window.matchMedia("(min-width: 901px)").matches; }
 
-  // ------------------------------------------------------------ control
-  var CONTROL = null, CTL_OPEN = {};
+  var PTAB = "boilers", BSEL = null, BTAB = "now", BPUSHED = false;
+  try {
+    PTAB = sessionStorage.getItem("rcp-plant-tab") || "boilers";
+    BSEL = sessionStorage.getItem("rcp-plant-boiler") || null;
+    BTAB = sessionStorage.getItem("rcp-plant-btab") || "now";
+  } catch (e) { /* ignore */ }
+  function remember(k, v) { try { if (v == null) sessionStorage.removeItem(k); else sessionStorage.setItem(k, v); } catch (e) { /* ignore */ } }
+
   var WHY = {
     preheat: "preîncălzire pentru", preheat_warm: "cald înainte de evenimentul din", event: "eveniment în", event_no_sensor: "eveniment (fără senzor) în",
     frost: "antiîngheț în", setback: "păstrează temperatura minimă în", maintain: "menține temperatura între întâlniri în", coast: "oprire anticipată, evenimentul se termină în",
     test_a: "test A (încălzire) în", test_b: "test B (răcire) în", idle: "nimic de încălzit"
   };
-  // ``force``: id of a boiler card to redraw even while in use (an action on it just finished).
-  function loadControl(force) {
-    return fetch("api/control").then(function (r) { return r.json(); }).then(function (d) {
-      CONTROL = d;
-      var s = d.settings;
-      Live.html($("#ctl-sub"), "Histerezis ±" + num(s.hysteresis) + " °C · antiîngheț sub " + num(s.frost_temp) + " °C · cel mult o comutare la " +
-        s.min_switch_minutes + " min · se oprește mai devreme dacă camera pierde cel mult " + num(s.coast_drop) + " °C (maxim " + s.max_coast_minutes + " min) · temperatura minimă de așteptare ține preîncălzirea sub " +
-        num(s.max_preheat_hours) + " h pentru evenimentele din următoarele " + num(s.setback_horizon_hours, 0) + " h. <b>Simulare</b> arată ce ar face add-on-ul. <b>Activ</b> comută circuitul și oprește automatizările pe care le preia; blueprint-ul watchdog le repornește dacă add-on-ul se oprește (<code>" + esc(d.heartbeat) + "</code>).");
-      Live.list($("#control"), d.boilers.map(controlCard).join(""), force);
-    });
-  }
   function decisionText(c, active) {
     var d = c.decision;
     if (!d) return '<span class="muted">se așteaptă prima decizie</span>';
@@ -126,29 +126,196 @@
       (d.held ? ' <span class="late">(așteaptă: o comutare la ' + CONTROL.settings.min_switch_minutes + " min)</span>" : "") +
       (extra ? '<br><span class="muted">' + extra + "</span>" : "");
   }
-  function controlCard(b) {
+  function cap(s) { s = String(s || ""); return s.charAt(0).toUpperCase() + s.slice(1); }
+  function when2(ts) {
+    var d = new Date(ts * 1000), today = new Date(), k = function (x) { return x.toLocaleDateString("ro-RO", { timeZone: TZ }); };
+    if (k(d) === k(today)) return "azi " + hhmm(ts);
+    if (k(d) === k(new Date(today.getTime() + 86400000))) return "mâine " + hhmm(ts);
+    return day(ts);
+  }
+  // Everything about one boiler, from the three API answers.
+  function boilerInfo(b) {
+    var pb = PLANT.boilers.filter(function (x) { return x.id === b.id; })[0] || { circuits: [], floors: [], rooms: [] };
+    var ests = EST.circuits.filter(function (c) { return b.circuits.some(function (x) { return x.entity_id === c.circuit; }); });
+    var per = [];
+    ests.forEach(function (c) { (c.rooms || []).forEach(function (e) { per.push({ c: c, e: e }); }); });
+    per.sort(function (a, z) { return a.e.start - z.e.start; });
+    return { b: b, pb: pb, ests: ests, per: per, open: pb.circuits.some(function (c) { return c.open; }),
+      down: pb.circuits.length && pb.circuits.every(function (c) { return !c.available; }) };
+  }
+  var IC = {
+    heat: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2c2 4 6 6 6 11a6 6 0 0 1-12 0c0-3 2-5 3-7 1 2 2 3 3 3 0-3-1-5 0-7z" fill="currentColor"/></svg>',
+    pre: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 7v5l3 2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>',
+    idle: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12h12" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/></svg>',
+    issue: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 2 21h20L12 3z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M12 10v5M12 18h.01" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>'
+  };
+  // One status per boiler: kind, a title and why.
+  function boilerState(info) {
+    var b = info.b, active = b.mode === "active", now = Date.now() / 1000;
+    var d = (b.circuits.filter(function (c) { return c.decision; })[0] || {}).decision;
+    var who = d && d.detail ? " " + d.detail.split(", ").map(roomName).join(", ") : "";
+    var why = d ? cap((WHY[d.reason] || d.reason) + who) : "";
+    var next = info.per.filter(function (x) { return x.e.start > now; })[0];
+    var nextText = next ? "pornește " + when2(next.e.start) + " pentru " + roomName(next.e.room) + " (" + next.e.event_summary + ", " + hhmm(next.e.event_start) + ")" : "";
+    if (info.down) return { k: "issue", title: "Indisponibil", why: "Circuitul nu răspunde în Home Assistant." };
+    if (info.open) return { k: "heat", title: d && !d.open ? (active ? "Pornit · se oprește" : "Pornit · simularea l-ar opri") : "Pornit", why: why || "Pornit din altă parte (automatizare sau manual)." };
+    if (d && d.open) return { k: "heat", title: active ? "Pornește acum" : "Ar porni (simulare)", why: why };
+    if (next && next.e.start - now < 86400) return { k: "pre", title: "Oprit · " + nextText.split(" pentru ")[0], why: "Pentru " + nextText.split(" pentru ").slice(1).join(" pentru ") };
+    return { k: "idle", title: "Oprit", why: next ? cap(nextText) : "Niciun eveniment cu oră în calendarele camerelor lui." };
+  }
+  // The next 24 h: preheating (hatched) and the events themselves (solid).
+  function timeline(info) {
+    var now = Date.now() / 1000, span = 86400, segs = "";
+    function pct(t) { return Math.max(0, Math.min(100, (t - now) / span * 100)); }
+    info.per.forEach(function (x) {
+      var e = x.e;
+      if (e.start > now + span || e.event_end < now) return;
+      if (e.event_start > now) segs += '<i class="tl-pre" style="left:' + pct(e.start).toFixed(1) + "%;width:" + Math.max(0.8, pct(e.event_start) - pct(e.start)).toFixed(1) + '%"></i>';
+      segs += '<i class="tl-ev" style="left:' + pct(e.event_start).toFixed(1) + "%;width:" + Math.max(0.8, pct(e.event_end) - pct(e.event_start)).toFixed(1) + '%"></i>';
+    });
+    if (info.open) segs += '<i class="tl-now"></i>';
+    return '<div class="tl" role="img" aria-label="Următoarele 24 de ore: preîncălzirea hașurat, evenimentele plin">' + segs + "</div>" +
+      '<div class="tl-axis"><span>acum</span><span>+12 h</span><span>+24 h</span></div>';
+  }
+  function modeButtons(b) {
     var active = b.mode === "active";
-    var take = b.takeover.map(function (a) {
-      var auto = CONTROL.automations.filter(function (x) { return x.entity_id === a; })[0];
-      return esc(auto ? auto.name : a) + (auto ? ' <span class="muted">(' + esc(onOff(auto.state)) + ")</span>" : "");
-    }).join(", ") || '<span class="muted">niciuna</span>';
+    return '<span class="seg mode-seg" role="group" aria-label="Mod de comandă"><button type="button" data-mode="shadow"' + (active ? "" : ' class="on"') + ' aria-pressed="' + !active + '">Simulare</button>' +
+      '<button type="button" data-mode="active"' + (active ? ' class="on act"' : "") + ' aria-pressed="' + active + '">Activ</button></span>';
+  }
+  function roomTemp(id) { var r = PLANT.rooms.filter(function (x) { return x.room_id === id; })[0]; return r ? r.temp_now : null; }
+  function boilerRooms(b) {
+    var out = [];
+    b.circuits.forEach(function (c) { c.rooms.forEach(function (r) { if (!out.some(function (o) { return o.room === r.room; })) out.push(r); }); });
+    return out;
+  }
+  function floorNames(info) {
+    var floors = PLANT.floors || [];
+    var name = function (id) { var f = floors.filter(function (x) { return x.id === id; })[0]; return f ? f.name : id; };
+    return (info.pb.floors || []).map(name).concat((info.pb.rooms || []).map(roomName));
+  }
+  function boilerCard(b) {
+    var info = boilerInfo(b), st = boilerState(info);
+    var d = (b.circuits.filter(function (c) { return c.decision; })[0] || {}).decision;
+    var heated = d && d.open && d.detail ? d.detail.split(", ") : [];
+    var rooms = boilerRooms(b).map(function (r) {
+      var t = roomTemp(r.room);
+      return '<span class="rchip' + (heated.indexOf(r.room) !== -1 ? " on" : "") + '"><i></i>' + esc(r.name) + (t != null ? " <b>" + num(t) + "°</b>" : "") + "</span>";
+    }).join("") || '<span class="muted">Nicio cameră legată</span>';
+    var fl = floorNames(info);
+    var meta = [fl.length ? "Încălzește: " + fl.join(", ") : "Niciun etaj ales",
+      b.takeover.length ? "preia " + b.takeover.length + (b.takeover.length === 1 ? " automatizare" : " automatizări") : "nu preia automatizări"].join(" · ");
+    var sel = b.id === BSEL;
+    return '<article class="bcard k-' + st.k + (sel ? " sel" : "") + '" data-boiler="' + esc(b.id) + '" data-key="' + esc(b.id) + '">' +
+      '<div class="bc-head"><div><h3>' + esc(b.name) + '</h3><div class="mono muted">' + esc(b.circuits.map(function (c) { return c.entity_id; }).join(", ")) + "</div></div>" + modeButtons(b) + "</div>" +
+      '<div class="bstate"><span class="ricon">' + IC[st.k] + "</span><div><b>" + esc(st.title) + "</b><span>" + esc(st.why) + "</span></div></div>" +
+      timeline(info) +
+      '<div class="rchips">' + rooms + "</div>" +
+      '<div class="bc-foot"><span class="muted">' + esc(meta) + '</span><button type="button" class="small" data-bopen="' + esc(b.id) + '"' + (sel ? ' aria-current="true"' : "") + ">" +
+        (sel && wide() ? "Detalii afișate ↓" : "Detalii") + "</button></div></article>";
+  }
+
+  // ------------------------------------------------------------ one boiler: details
+  var BTABS = [["now", "Acum"], ["rooms", "Camere"], ["control", "Comandă"]];
+  function renderDetail(force) {
+    var box = $("#boiler-detail");
+    var b = BSEL && CONTROL.boilers.filter(function (x) { return x.id === BSEL; })[0];
+    if (!b) { Live.list(box, ""); return; }
+    var info = boilerInfo(b), st = boilerState(info), id = esc(b.id);
+    var fl = floorNames(info);
+    var head = '<div class="bd-head" data-key="h:' + id + '" data-boiler="' + id + '">' +
+      '<button type="button" class="p-back" data-bclose aria-label="Înapoi la centrale"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 6-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2"/></svg></button>' +
+      '<div class="p-title"><h2>' + esc(b.name) + " · detalii</h2><div>" + esc(fl.length ? "Încălzește: " + fl.join(", ") : "Niciun etaj ales") + "</div></div></div>";
+    var top = '<div class="bd-top k-' + st.k + '" data-key="top:' + id + '" data-boiler="' + id + '">' + modeButtons(b) +
+      '<div class="bstate"><span class="ricon">' + IC[st.k] + "</span><div><b>" + esc(st.title) + "</b><span>" + esc(st.why) + "</span></div></div></div>";
+    var tabs = '<div class="p-tabs bd-tabs" role="tablist" data-key="tabs:' + BTAB + '">' + BTABS.map(function (x) {
+      return '<button type="button" role="tab" data-btab="' + x[0] + '" aria-selected="' + (x[0] === BTAB) + '"' + (x[0] === BTAB ? ' class="on"' : "") + ">" + x[1] + "</button>";
+    }).join("") + "</div>";
+    var sec = function (k, html) { return '<section class="bsec' + (k === BTAB ? " on" : "") + '" data-key="' + k + ":" + id + '" data-boiler="' + id + '">' + html + "</section>"; };
+    var body = '<div class="bd-cols" data-key="cols:' + id + '">' + sec("now", nowSection(b, info)) + sec("rooms", roomsSection(b, info)) + sec("control", controlSection(b)) + "</div>";
+    Live.list(box, head + top + tabs + body, force ? ["h:" + b.id, "top:" + b.id, "now:" + b.id, "rooms:" + b.id, "control:" + b.id] : null);
+    box.querySelectorAll("[data-chart-box]").forEach(function (cb) {
+      if (cb.childNodes.length) return;
+      var cid = cb.getAttribute("data-chart-box"), circ = b.circuits.filter(function (x) { return x.entity_id === cid; })[0];
+      var room = cb.getAttribute("data-room") || ((circ.rooms.filter(function (r) { return r.sensor; })[0] || {}).room);
+      var now = Date.now() / 1000;
+      chart(cb, cid, room, now - 86400, now);
+    });
+  }
+  function nowSection(b, info) {
+    var cards = info.per.map(function (x) { return estimateCard(x.c, x.e); }).join("") ||
+      '<p class="muted">Nicio estimare: niciuna dintre camerele ei nu are un eveniment cu oră în calendar.</p>';
+    var charts = b.circuits.map(function (c) {
+      var first = info.per.filter(function (x) { return x.c.circuit === c.entity_id; })[0];
+      var room = first ? first.e.room : "";
+      return (b.circuits.length > 1 ? '<div class="muted">' + esc(c.name) + "</div>" : "") +
+        '<div class="chart-box" data-chart-box="' + esc(c.entity_id) + '" data-room="' + esc(room) + '" data-keep="chart:' + esc(c.entity_id) + ":" + esc(room) + '"></div>';
+    }).join("");
+    return '<div class="bcol"><h3 class="plbl">Ultimele 24 h</h3>' + charts + "</div>" +
+      '<div class="bcol"><h3 class="plbl">Ora estimată de pornire</h3>' + cards + "</div>";
+  }
+  function estimateCard(c, e) {
+    var status = e.status === "heat_now" ? '<span class="late">ar trebui să încălzească acum' + (c.open_now ? "" : ", circuitul e oprit") + "</span>"
+      : e.status === "warm" ? '<span class="good">e deja destul de cald</span>' : "";
+    var calc = e.lead_min === 0 ? "Camera are deja " + num(e.target) + " °C sau mai mult."
+      : e.dead_min == null ? "" : minutes(e.dead_min) + " până ajunge căldura + " + minutes(e.heat_min) + " ca să urce " + num(e.delta) + " °C cu " + num(e.rate, 2) + " °C/h" +
+        (e.n_open > 1 ? " (" + e.n_open + " circuite pornite deodată: " + Math.round(e.share * 100) + "% din " + num(e.rate_alone, 2) + " °C/h)" : "") +
+        " + " + minutes(e.margin_min) + " rezervă";
+    var diff = e.fixed_start - e.start;
+    return '<div class="est">' +
+      '<div class="est-h"><b>' + esc(roomName(e.room)) + '</b><span class="conf conf-' + esc(e.confidence) + '">' + esc(CONF[e.confidence] || "") + "</span></div>" +
+      '<span class="muted">' + esc(e.event_summary) + " · " + esc(day(e.event_start)) + " · " + num(e.target) + " °C</span>" +
+      '<span>pornește <b class="est-start">' + esc(when2(e.start)) + '</b> <span class="muted">(' + minutes(e.lead_min) + " înainte)</span></span>" + status +
+      (calc ? '<small class="muted">' + calc + "</small>" : "") +
+      '<small class="muted">' + num(e.t_now) + " → " + num(e.t_at_start) + " °C la pornire" + (e.assumed_temp ? " (fără senzor, valoare presupusă)" : "") +
+        " · " + e.runs + (e.runs === 1 ? " rulare" : " rulări") + " · fix: " + hhmm(e.fixed_start) +
+        (diff ? ", estimarea e cu " + minutes(Math.abs(diff) / 60) + (diff > 0 ? " mai devreme" : " mai târziu") : "") + "</small></div>";
+  }
+  function roomsSection(b, info) {
+    var list = boilerRooms(b).map(function (r) {
+      var link = PLANT.rooms.filter(function (x) { return x.room_id === r.room; })[0] || {};
+      var t = roomTemp(r.room);
+      return '<li class="bline"><div><b>' + esc(r.name) + '</b><small class="mono muted">' + esc(r.sensor || "fără senzor") + "</small>" +
+        "<small>" + esc(CATEGORY[link.category] || "") + "</small></div><b class=\"bt\">" + (t == null ? "–" : num(t) + "°") + "</b></li>";
+    }).join("");
+    return '<div class="bcol"><h3 class="plbl">Camerele ei</h3>' + (list ? '<ul class="blist">' + list + "</ul>" : '<p class="muted">Nicio cameră legată.</p>') +
+      '<p class="muted small">Centrala, circuitul și senzorul fiecărei camere se schimbă la <a href="#plant" data-ptab="rooms">Camere și senzori</a>.</p></div>' +
+      '<div class="bcol">' + floorsBlock(info) + "</div>";
+  }
+  // Which HA floors a boiler heats by default: every room on them is linked to its circuit unless the room's
+  // own setting says otherwise.
+  function floorsBlock(info) {
+    var b = info.pb, floors = PLANT.floors || [];
+    var boxes = floors.map(function (f) {
+      var other = PLANT.boilers.filter(function (o) { return o.id !== b.id && (o.floors || []).indexOf(f.id) !== -1; })[0];
+      return '<label class="auto"><input type="checkbox" data-floor="' + esc(f.id) + '"' + ((b.floors || []).indexOf(f.id) !== -1 ? " checked" : "") + "> " +
+        esc(f.name) + (other ? ' <span class="muted">(acum la ' + esc(other.name) + ")</span>" : "") + "</label>";
+    }).join("");
+    var now = floorNames(info);
+    return '<h3 class="plbl">Etajele ei</h3><p class="muted small">Încălzește implicit camerele de pe: <b>' + (now.length ? esc(now.join(", ")) : "niciun etaj") + "</b></p>" +
+      '<div class="autos">' + (boxes || '<span class="muted">Nu există etaje în Home Assistant.</span>') + "</div>" +
+      '<button type="button" class="small primary" data-save-floors="' + esc(b.id) + '">Salvează etajele</button>';
+  }
+  function controlSection(b) {
+    var active = b.mode === "active";
+    var circ = b.circuits.map(function (c) {
+      return '<div class="bctl"><b>' + esc(c.name) + '</b> <span class="mono muted">' + esc(c.entity_id) + "</span>" +
+        "<div>" + decisionText(c, active) + "</div>" +
+        (c.last_switch ? '<small class="muted">Ultima comutare făcută de add-on: ' + esc(day(c.last_switch)) + "</small>" : "") +
+        '<div class="btest">' + testText(c) + "</div></div>";
+    }).join("");
     var boxes = CONTROL.automations.map(function (a) {
       return '<label class="auto"><input type="checkbox" data-auto="' + esc(a.entity_id) + '"' + (b.takeover.indexOf(a.entity_id) !== -1 ? " checked" : "") +
         "> " + esc(a.name) + ' <span class="muted">' + esc(onOff(a.state)) + "</span></label>";
     }).join("");
-    return '<section class="boiler ctl" data-boiler="' + esc(b.id) + '" data-key="' + esc(b.id) + '"><h3>' + esc(b.name) +
-      '<span class="mode-btns"><button type="button" class="small' + (active ? "" : " on") + '" data-mode="shadow">Simulare</button>' +
-      '<button type="button" class="small' + (active ? " on danger" : "") + '" data-mode="active">Activ</button></span></h3>' +
-      b.circuits.map(function (c) {
-        return '<div class="circ"><span class="dot ' + (c.preset_mode === "Winter" ? "on" : "") + '"></span><div><b>' + esc(c.name) + "</b> " +
-          '<span class="mono muted">' + esc(c.entity_id) + "</span></div><small>" + decisionText(c, active) + "</small>" +
-          (c.last_switch ? "<small>Ultima comutare făcută de add-on: " + esc(day(c.last_switch)) + "</small>" : "") +
-          "<small>" + testText(c) + ' <button type="button" class="small" data-chart="' + esc(c.entity_id) + '">Ultimele 24 h</button></small>' +
-          '<div class="chart-box" data-chart-box="' + esc(c.entity_id) + '" data-keep="chart:' + esc(c.entity_id) + '"></div></div>';
-      }).join("") +
-      '<div class="circ"><span></span><div><small>Preia: ' + take + "</small>" +
-      '<details' + (CTL_OPEN[b.id] ? " open" : "") + '><summary>Alege automatizările</summary><input type="search" class="auto-q" placeholder="Filtrează automatizările" aria-label="Filtrează automatizările">' +
-      '<div class="autos">' + boxes + '</div><button type="button" class="small primary" data-save-takeover>Salvează</button></details></div></div></section>';
+    var take = b.takeover.map(function (a) {
+      var auto = CONTROL.automations.filter(function (x) { return x.entity_id === a; })[0];
+      return esc(auto ? auto.name : a) + (auto ? ' <span class="muted">(' + esc(onOff(auto.state)) + ")</span>" : "");
+    }).join(", ") || '<span class="muted">niciuna</span>';
+    return '<div class="bcol"><h3 class="plbl">Ce face acum</h3>' + circ + "</div>" +
+      '<div class="bcol"><h3 class="plbl">Automatizări preluate</h3><p class="small">' + take + "</p>" +
+      '<p class="muted small">Pe Activ, add-on-ul le oprește pe acestea; blueprint-ul watchdog le repornește dacă add-on-ul se oprește.</p>' +
+      "<details" + (CTL_OPEN[b.id] ? " open" : "") + '><summary>Alege automatizările</summary><input type="search" class="auto-q" placeholder="Filtrează automatizările" aria-label="Filtrează automatizările">' +
+      '<div class="autos">' + boxes + '</div><button type="button" class="small primary" data-save-takeover>Salvează</button></details></div>';
   }
   function testText(c) {
     var e = c.experiment;
@@ -166,16 +333,121 @@
       '<label>apoi oprit <input type="number" step="1" min="0" max="24" value="8" data-test-cool> h</label>' +
       '<button type="button" class="small primary" data-test-run="' + esc(c.entity_id) + '">Programează</button></details>';
   }
-  $("#control").addEventListener("toggle", function (ev) {
+
+  // ------------------------------------------------------------ plant: render
+  function renderPlant(forceRoom, forceBoiler) {
+    if (["boilers", "rooms", "settings"].indexOf(PTAB) === -1) PTAB = "boilers";
+    document.querySelectorAll("#plant-tabs [data-ptab]").forEach(function (b) {
+      var on = b.getAttribute("data-ptab") === PTAB;
+      b.classList.toggle("on", on);
+      b.setAttribute("aria-selected", on);
+    });
+    ["boilers", "rooms", "settings"].forEach(function (t) { $("#ptab-" + t).hidden = t !== PTAB; });
+    var act = CONTROL.boilers.filter(function (b) { return b.mode === "active"; }).length;
+    var open = PLANT.boilers.reduce(function (n, b) { return n + b.circuits.filter(function (c) { return c.open; }).length; }, 0);
+    Live.html($("#plant-sum"), "<b>" + act + "</b> pe Activ · <b>" + (CONTROL.boilers.length - act) + "</b> pe Simulare · <b>" + open + "</b> " +
+      (open === 1 ? "circuit pornit" : "circuite pornite") + " · afară " + (EST.outdoor == null ? "necunoscut" : num(EST.outdoor) + " °C") +
+      (EST.forecast ? " · cu prognoză" : ""));
+    var s = CONTROL.settings;
+    Live.html($("#plant-alerts"), s.frost_temp > 12 ? '<div class="alert"><span class="ricon">' + IC.issue + "</span><span>Antiîngheț e setat la <b>" + num(s.frost_temp) +
+      " °C</b>: orice cameră încălzită sub această temperatură pornește centrala, chiar fără eveniment. Recomandat: 10 °C și „Între întâlniri” pe fiecare cameră.</span>" +
+      '<button type="button" class="small" data-ptab="settings">Setări comune</button></div>' : "");
+    if (wide() && (!BSEL || !CONTROL.boilers.some(function (b) { return b.id === BSEL; })) && CONTROL.boilers.length) BSEL = CONTROL.boilers[0].id;
+    Live.list($("#control"), CONTROL.boilers.map(boilerCard).join("") || '<p class="empty" data-key="none">Nicio centrală. Adaugă-le în <code>/data/topology.json</code>.</p>', forceBoiler);
+    var un = $("#est-unlinked");
+    un.hidden = !EST.unlinked.length;
+    Live.html(un, EST.unlinked.length ? "Camere cu evenimente, dar fără circuit (fără estimare): " + EST.unlinked.map(function (u) {
+      return "<b>" + esc(u.name) + "</b> " + esc(day(u.event_start));
+    }).join(" · ") : "");
+    renderDetail(forceBoiler != null && forceBoiler === BSEL);
+    renderLinks(forceRoom);
+    renderSettings();
+  }
+  function renderSettings() {
+    var s = CONTROL.settings;
+    function card(name, value, help, warn) {
+      return '<div class="scard' + (warn ? " warn" : "") + '" data-key="' + esc(name) + '"><div class="s-h"><b>' + esc(name) + '</b><b class="s-v">' + value + "</b></div><span>" + help + "</span></div>";
+    }
+    Live.list($("#settings-grid"), [
+      card("Antiîngheț", num(s.frost_temp) + " °C", "Sub această temperatură orice cameră încălzită pornește centrala, chiar fără eveniment. Recomandat 10 °C; minimul pe cameră se pune la „Între întâlniri”.", s.frost_temp > 12),
+      card("Histerezis", "±" + num(s.hysteresis) + " °C", "În timpul evenimentului circuitul pornește sub țintă − " + num(s.hysteresis) + " și se oprește peste țintă + " + num(s.hysteresis) + "."),
+      card("Minute între comutări", s.min_switch_minutes + " min", "Cel mai scurt timp între două comutări ale aceluiași circuit (antiîngheț-ul nu așteaptă)."),
+      card("Oprire anticipată", num(s.coast_drop) + " °C · " + s.max_coast_minutes + " min", "Încălzirea se oprește înainte de finalul evenimentului cât timp camera pierde cel mult atât până la final."),
+      card("Cea mai lungă preîncălzire", num(s.max_preheat_hours) + " h", "Înaintea unui eveniment, camera nu coboară sub temperatura din care preîncălzirea ar dura mai mult de atât."),
+      card("Minimul înainte de evenimente", num(s.setback_horizon_hours, 0) + " h", "Temperatura minimă de așteptare se aplică doar dacă următorul eveniment e în acest interval."),
+      card("Temperatura de afară", EST.outdoor == null ? "–" : num(EST.outdoor) + " °C", EST.forecast ? "Estimările folosesc prognoza pentru fiecare interval de preîncălzire." : "Fără prognoză: setează weather_entity."),
+      card("Semnal de funcționare", "", "<code>" + esc(CONTROL.heartbeat) + "</code>: blueprint-ul watchdog repornește automatizările preluate dacă add-on-ul nu mai răspunde.")
+    ].join(""));
+    var est = EST.lead_mode === "estimated";
+    Live.html($("#lead-mode-card"), '<div class="s-h"><b>Ora de pornire afișată pe paginile camerelor</b><span class="seg" id="lead-mode">' +
+      '<button type="button"' + (est ? "" : ' class="on"') + ' data-lead="fixed">Timpul fix</button><button type="button"' + (est ? ' class="on"' : "") + ' data-lead="estimated">Ora estimată</button></span></div>' +
+      "<span>Paginile camerelor și senzorii <code>sensor.*_next_precondition</code> folosesc " + (est ? "ora estimată din istoricul centralei" : "minutele fixe de preîncălzire setate pe cameră") + ".</span>");
+  }
+
+  // ------------------------------------------------------------ plant: actions
+  function openBoiler(id) {
+    BSEL = id; remember("rcp-plant-boiler", id);
+    renderPlant();
+    if (!wide()) {
+      document.body.classList.add("boiler-open");
+      if (!BPUSHED) { history.pushState({ rcpBoiler: id }, ""); BPUSHED = true; }
+      $("#boiler-detail").scrollTop = 0;
+    } else {
+      $("#boiler-detail").scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+  }
+  function closeBoiler(fromHistory) {
+    document.body.classList.remove("boiler-open");
+    if (!wide()) { BSEL = null; remember("rcp-plant-boiler", null); }
+    if (BPUSHED && !fromHistory) { BPUSHED = false; history.back(); }
+    BPUSHED = false;
+    if (PLANT) renderPlant();
+  }
+  window.addEventListener("popstate", function () { if (document.body.classList.contains("boiler-open")) closeBoiler(true); });
+  document.addEventListener("keydown", function (ev) {
+    if (ev.key === "Escape" && document.body.classList.contains("boiler-open") && $("#dlg").hidden) closeBoiler(false);
+  });
+  window.matchMedia("(min-width: 901px)").addEventListener("change", function () { document.body.classList.remove("boiler-open"); if (PLANT && current() === "plant") renderPlant(); });
+  var VP = document.getElementById("view-plant");
+  VP.addEventListener("toggle", function (ev) {
     var card = ev.target.closest("[data-boiler]");
-    if (card && ev.target.tagName === "DETAILS") CTL_OPEN[card.getAttribute("data-boiler")] = ev.target.open;
+    if (card && ev.target.tagName === "DETAILS" && ev.target.querySelector(".auto-q")) CTL_OPEN[card.getAttribute("data-boiler")] = ev.target.open;
   }, true);
-  $("#control").addEventListener("input", function (ev) {
+  VP.addEventListener("input", function (ev) {
     if (!ev.target.classList.contains("auto-q")) return;
     var q = ev.target.value.toLowerCase();
     ev.target.parentNode.querySelectorAll("label.auto").forEach(function (l) { l.hidden = q && l.textContent.toLowerCase().indexOf(q) === -1; });
   });
-  $("#control").addEventListener("click", function (ev) {
+  VP.addEventListener("click", function (ev) {
+    var pt = ev.target.closest("[data-ptab]");
+    if (pt) {
+      ev.preventDefault();
+      PTAB = pt.getAttribute("data-ptab"); remember("rcp-plant-tab", PTAB);
+      if (document.body.classList.contains("boiler-open")) closeBoiler(false);
+      window.scrollTo(0, 0);
+      return renderPlant();
+    }
+    var bo = ev.target.closest("[data-bopen]");
+    if (bo) return openBoiler(bo.getAttribute("data-bopen"));
+    if (ev.target.closest("[data-bclose]")) return closeBoiler(false);
+    var bt = ev.target.closest("[data-btab]");
+    if (bt) { BTAB = bt.getAttribute("data-btab"); remember("rcp-plant-btab", BTAB); return renderDetail(); }
+    var lm = ev.target.closest("#lead-mode [data-lead]");
+    if (lm) {
+      return post("api/lead_mode", { mode: lm.getAttribute("data-lead") }).then(function () {
+        flash(lm.getAttribute("data-lead") === "estimated" ? "Paginile camerelor folosesc acum ora estimată" : "Paginile camerelor folosesc acum timpul fix");
+        loadPlant();
+      }).catch(function (e) { flash(e.message); });
+    }
+    var fb = ev.target.closest("[data-save-floors]");
+    if (fb) {
+      var fid = fb.getAttribute("data-save-floors"), flist = [];
+      fb.parentNode.querySelectorAll("input[data-floor]:checked").forEach(function (i) { flist.push(i.getAttribute("data-floor")); });
+      return post("api/plant/boilers/" + encodeURIComponent(fid), { floors: flist }).then(function () {
+        flash("Etajele centralei au fost salvate; camerele fără alegere proprie se leagă de circuitul ei");
+        loadPlant(null, fid);
+      }).catch(function (e) { flash(e.message); });
+    }
     var card = ev.target.closest("[data-boiler]");
     if (!card) return;
     var id = card.getAttribute("data-boiler");
@@ -195,17 +467,6 @@
           loadControl(id);
         }).catch(function (e) { flash(e.message); });
       });
-      return;
-    }
-    var chartBtn = ev.target.closest("[data-chart]");
-    if (chartBtn) {
-      var cid = chartBtn.getAttribute("data-chart");
-      var box = card.querySelector('[data-chart-box="' + cid + '"]');
-      if (box.innerHTML) { box.innerHTML = ""; return; }
-      var circ = b.circuits.filter(function (x) { return x.entity_id === cid; })[0];
-      var room = (circ.rooms.filter(function (r) { return r.sensor; })[0] || {}).room;
-      var now = Date.now() / 1000;
-      chart(box, cid, room, now - 86400, now);
       return;
     }
     var run = ev.target.closest("[data-test-run]");
@@ -237,112 +498,8 @@
 
   // ------------------------------------------------------------ start estimates
   var CONF = { none: "nicio rulare", low: "puține rulări", medium: "câteva rulări", high: "multe rulări" };
-  var SOURCE = { room: "rulările acestei camere", circuit: "rulările altor camere de pe circuit", "default": "valori implicite" };
   function hhmm(ts) { return new Date(ts * 1000).toLocaleTimeString("ro-RO", { hour: "2-digit", minute: "2-digit", timeZone: TZ }); }
   function day(ts) { return new Date(ts * 1000).toLocaleString("ro-RO", { weekday: "short", day: "numeric", hour: "2-digit", minute: "2-digit", timeZone: TZ }); }
-  function loadEstimates() {
-    return fetch("api/estimates").then(function (r) { return r.json(); }).then(function (d) {
-      var rows = d.circuits.filter(function (c) { return c.estimate; });
-      Live.html($("#est-sub"), "Afară " + (d.outdoor == null ? "necunoscut (setează outdoor_sensor)" : num(d.outdoor) + " °C") +
-        (d.forecast ? " · estimările folosesc prognoza pentru fiecare interval de preîncălzire" : " · fără prognoză (setează weather_entity)") +
-        " · include 15 min rezervă · actualizat la " + hhmm(d.now) +
-        '<br>Paginile camerelor și senzorii de preîncălzire folosesc: <span class="mode-btns" id="lead-mode">' +
-        '<button type="button" class="small' + (d.lead_mode === "estimated" ? "" : " on") + '" data-lead="fixed">Timpul fix</button>' +
-        '<button type="button" class="small' + (d.lead_mode === "estimated" ? " on" : "") + '" data-lead="estimated">Ora estimată</button></span>');
-      $("#est-empty").hidden = rows.length > 0;
-      $("#estimates").hidden = rows.length === 0;
-      Live.list($("#estimates tbody"), rows.map(estimateRow).join(""));
-      labelCells($("#estimates"));
-      var un = $("#est-unlinked");
-      un.hidden = !d.unlinked.length;
-      Live.html(un, d.unlinked.length ? "Camere cu evenimente, dar fără circuit (fără estimare): " + d.unlinked.map(function (u) {
-        return "<b>" + esc(u.name) + "</b> " + esc(day(u.event_start));
-      }).join(" · ") : "");
-    });
-  }
-  // Phones show only the next event and the estimated start; "Detalii" opens the rest of the card.
-  var EST_OPEN = {};
-  $("#estimates").addEventListener("click", function (ev) {
-    var b = ev.target.closest("[data-est-more]");
-    if (!b) return;
-    var id = b.getAttribute("data-est-more"), tr = b.closest("tr");
-    EST_OPEN[id] = !EST_OPEN[id];
-    tr.classList.toggle("open", EST_OPEN[id]);
-    b.setAttribute("aria-expanded", EST_OPEN[id]);
-    b.textContent = EST_OPEN[id] ? "Mai puțin ▴" : "Detalii ▾";
-  });
-  $("#est-sub").addEventListener("click", function (ev) {
-    var b = ev.target.closest("[data-lead]");
-    if (!b) return;
-    post("api/lead_mode", { mode: b.getAttribute("data-lead") }).then(function () {
-      flash(b.getAttribute("data-lead") === "estimated" ? "Paginile camerelor folosesc acum ora estimată" : "Paginile camerelor folosesc acum timpul fix");
-      loadEstimates();
-    }).catch(function (e) { flash(e.message); });
-  });
-  function estimateRow(c) {
-    var e = c.estimate;
-    var status = e.status === "heat_now" ? '<div class="late">ar trebui să încălzească acum' + (c.open_now ? "" : ", circuitul e oprit") + "</div>"
-      : e.status === "warm" ? '<div class="good">e deja destul de cald</div>' : "";
-    var calc = e.lead_min === 0 ? "Camera are deja " + num(e.target) + " °C sau mai mult."
-      : minutes(e.dead_min) + " până ajunge căldura în cameră + " +
-        minutes(e.heat_min) + " ca să urce " + num(e.delta) + " °C cu " + num(e.rate, 2) + " °C/h" +
-        (e.n_open > 1 ? " (" + e.n_open + " circuite ale centralei " + esc(c.boiler_name) + " încălzesc în același timp, deci " + Math.round(e.share * 100) + "% din " + num(e.rate_alone, 2) + " °C/h)" : "") +
-        " + " + minutes(e.margin_min) + " rezervă = <b>" + minutes(e.lead_min) + "</b>";
-    var diff = e.fixed_start - e.start;
-    var open = !!EST_OPEN[c.circuit];
-    return '<tr data-key="' + esc(c.circuit) + '"' + (open ? ' class="open"' : "") + "><td><b>" + esc(c.name) + "</b>" + (c.boiler_name && c.boiler_name !== c.name ? '<div class="muted">' + esc(c.boiler_name) + "</div>" : "") +
-      '<div class="mono muted">' + esc(c.circuit) + '</div><div class="muted">' + (c.open_now ? "pornit acum" : "oprit acum") + "</div></td>" +
-      '<td class="est-key"><b>' + esc(e.room_name) + "</b><div>" + esc(e.event_summary) + '</div><div class="muted">' + esc(day(e.event_start)) + " · țintă " + num(e.target) + " °C</div></td>" +
-      '<td class="est-key"><span class="est-start">' + hhmm(e.start) + '</span><div class="muted">' + minutes(e.lead_min) + " înainte</div>" + status + "</td>" +
-      '<td class="calc">' + calc + "</td>" +
-      '<td class="mono">' + num(e.t_now) + " → " + num(e.t_at_start) + " °C" + (e.assumed_temp ? '<div class="late">fără senzor, valoare presupusă</div>' : "") +
-      (e.tau_h ? '<div class="muted">se răcește cu τ ' + num(e.tau_h) + " h</div>" : "") + "</td>" +
-      '<td><span class="conf conf-' + esc(e.confidence) + '">' + esc(CONF[e.confidence]) + "</span><div class=\"muted\">" + e.runs + (e.runs === 1 ? " rulare · " : " rulări · ") + esc(SOURCE[e.source]) + "</div></td>" +
-      "<td>" + hhmm(e.fixed_start) + '<div class="muted">' + minutes(e.fixed_lead_min) + " înainte" +
-      (diff ? " · estimarea e cu " + minutes(Math.abs(diff) / 60) + (diff > 0 ? " mai devreme" : " mai târziu") : "") + "</div></td>" +
-      '<td class="m-more"><button type="button" class="more" data-est-more="' + esc(c.circuit) + '" aria-expanded="' + open + '">' +
-      (open ? "Mai puțin ▴" : "Detalii ▾") + "</button></td></tr>";
-  }
-  function renderPlant(forceRoom) {
-    Live.list($("#boilers"), PLANT.boilers.map(function (b) {
-      return '<section class="boiler" data-key="' + esc(b.id) + '"><h3>' + esc(b.name) + "<span>" + b.open + " din " + b.circuits.length + " " + (b.circuits.length === 1 ? "circuit pornit" : "circuite pornite") + "</span></h3>" +
-        b.circuits.map(function (c) {
-          var state = !c.available ? "indisponibil" : c.open ? "Pornit" : "Oprit";
-          return '<div class="circ"><span class="dot ' + (c.open ? "on" : "") + '"></span><div><b>' + esc(circuitLabel(c)) + "</b></div>" +
-            "<small>" + esc(state) + " · preset " + esc(PRESET[c.preset_mode] || c.preset_mode || "–") + " · cerere de căldură " + num(c.heat_request, 0) +
-            " · țintă " + num(c.target) + " °C</small>" +
-            "<small>" + (c.rooms.length ? "Încălzește: " + c.rooms.map(function (id) { return esc(roomName(id)); }).join(", ") : "Nicio cameră legată încă") + "</small></div>";
-        }).join("") + floorsBlock(b) + "</section>";
-    }).join("") || '<p class="empty">Nicio centrală. Adaugă-le în <code>/data/topology.json</code>.</p>');
-
-    renderLinks(forceRoom);
-  }
-  // Which HA floors a boiler heats by default: every room on them is linked to its circuit unless the room's
-  // own setting says otherwise.
-  function floorsBlock(b) {
-    var floors = PLANT.floors || [];
-    var name = function (id) { var f = floors.filter(function (x) { return x.id === id; })[0]; return f ? f.name : id; };
-    var now = (b.floors || []).map(name).concat((b.rooms || []).map(roomName));
-    var boxes = floors.map(function (f) {
-      var other = PLANT.boilers.filter(function (o) { return o.id !== b.id && (o.floors || []).indexOf(f.id) !== -1; })[0];
-      return '<label class="auto"><input type="checkbox" data-floor="' + esc(f.id) + '"' + ((b.floors || []).indexOf(f.id) !== -1 ? " checked" : "") + "> " +
-        esc(f.name) + (other ? ' <span class="muted">(acum la ' + esc(other.name) + ")</span>" : "") + "</label>";
-    }).join("");
-    return '<div class="circ floors"><span></span><div><small>Încălzește implicit camerele de pe: <b>' + (now.length ? esc(now.join(", ")) : "niciun etaj") + "</b></small>" +
-      '<details><summary>Alege etajele</summary><div class="autos">' + (boxes || '<span class="muted">Nu există etaje în Home Assistant.</span>') + "</div>" +
-      '<button type="button" class="small primary" data-save-floors="' + esc(b.id) + '">Salvează</button></details></div></div>';
-  }
-  $("#boilers").addEventListener("click", function (ev) {
-    var btn = ev.target.closest("[data-save-floors]");
-    if (!btn) return;
-    var id = btn.getAttribute("data-save-floors"), card = btn.closest("section"), list = [];
-    card.querySelectorAll("input[data-floor]:checked").forEach(function (i) { list.push(i.getAttribute("data-floor")); });
-    post("api/plant/boilers/" + encodeURIComponent(id), { floors: list }).then(function (p) {
-      PLANT = p;
-      flash("Etajele centralei au fost salvate; camerele fără alegere proprie se leagă de circuitul ei");
-      renderPlant();
-    }).catch(function (e) { flash(e.message); });
-  });
   function sensorLabel(e) {
     var v = (PLANT.candidates.sensor_values || {})[e];
     return e + (v == null ? " · fără valoare" : " · " + num(v) + " °C");

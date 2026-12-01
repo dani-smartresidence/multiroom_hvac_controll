@@ -295,22 +295,13 @@ label.pline{cursor:pointer}
 /* A row or section that a live update just changed fades in from a light tint. */
 @keyframes liveFlash{from{background-color:color-mix(in srgb,var(--accent) 22%,transparent)}}
 tr.live-changed>td,.live-changed:not(tr){animation:liveFlash 1.8s ease-out}
-.rpanel .live-changed{animation:none}
+.rpanel .live-changed,.bdetail .live-changed{animation:none}
 @media (prefers-reduced-motion:reduce){.k-heat .ricon svg,tr.live-changed>td,.live-changed:not(tr){animation:none}}
 .filter-select{display:flex;align-items:center;gap:6px;font-size:13px;color:var(--muted)}
 .filter-select select{font:inherit;padding:8px 10px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink)}
 
 /* ---------- plant and heating log ---------- */
 .guess{display:inline-block;font-size:11px;color:var(--muted);border:1px dashed var(--line);border-radius:999px;padding:0 6px;margin-left:4px}
-.boilers{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:12px;margin-top:12px}
-.boiler{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px 14px}
-.boiler h3{margin:0;font-size:15px;display:flex;justify-content:space-between;gap:8px}
-.boiler h3 span{font-weight:500;font-size:12px;color:var(--muted)}
-.circ{display:grid;grid-template-columns:auto 1fr;gap:2px 8px;padding:8px 0;border-top:1px solid var(--line);margin-top:8px}
-.circ .dot{margin-top:6px;background:var(--line)}
-.circ .dot.on{background:var(--ok)}
-.circ small{grid-column:2;color:var(--muted);font-size:12px}
-.circ>.chart-box{grid-column:1/-1}
 .scroll{overflow-x:auto}
 #links select,#links input,#view-sessions select,#sessions input{font:inherit;font-size:12px;padding:5px 8px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--ink);max-width:230px}
 #links input{width:70px}
@@ -334,27 +325,20 @@ tr.live-changed>td,.live-changed:not(tr){animation:liveFlash 1.8s ease-out}
 #sessions .note input{width:140px}
 .kind-heat{color:var(--accent);font-weight:600}
 .kind-cool{color:var(--muted);font-weight:600}
-#estimates td,#est-history td{white-space:nowrap}
-#estimates td.calc{white-space:normal;min-width:260px;font-size:12px}
-.est-start{font-size:18px;font-weight:700;font-variant-numeric:tabular-nums}
 .conf{display:inline-block;font-size:11px;font-weight:600;padding:1px 8px;border-radius:999px;border:1px solid var(--line)}
 .conf-none,.conf-low{color:var(--warn);background:var(--warn-bg);border-color:transparent}
 .conf-medium{color:var(--accent)}
 .conf-high{color:var(--ok)}
 .late{color:var(--warn);font-weight:600}
 .good{color:var(--ok);font-weight:600}
-.ctl h3{align-items:center}
-.mode-btns{display:flex;gap:4px}
-.mode-btns button.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}
-.mode-btns button.on.danger{background:#C2410C;border-color:#C2410C;color:#fff}
-.ctl details{margin-top:6px}
-.ctl summary{cursor:pointer;font-size:12px;font-weight:600}
-.ctl .autos{max-height:220px;overflow:auto;border:1px solid var(--line);border-radius:8px;padding:6px;margin:6px 0;display:flex;flex-direction:column;gap:2px}
-.ctl label.auto{font-size:12px;display:flex;gap:6px;align-items:baseline}
-.ctl .auto-q{width:100%;font:inherit;font-size:12px;padding:5px 8px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--ink);margin-top:6px}
-.ctl details.test label{display:block;font-size:12px;margin:4px 0}
-.ctl details.test input{font:inherit;font-size:12px;padding:3px 6px;border-radius:6px;border:1px solid var(--line);background:var(--card);color:var(--ink);width:70px}
-.ctl details.test input[type=datetime-local]{width:auto}
+.bsec details{margin-top:6px}
+.bsec summary{cursor:pointer;font-size:12px;font-weight:600}
+.bsec .autos{max-height:220px;overflow:auto;border:1px solid var(--line);border-radius:8px;padding:6px;margin:6px 0;display:flex;flex-direction:column;gap:2px}
+.bsec label.auto{font-size:12px;display:flex;gap:6px;align-items:baseline}
+.bsec .auto-q{width:100%;font:inherit;font-size:12px;padding:5px 8px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--ink);margin-top:6px}
+.bsec details.test label{display:block;font-size:12px;margin:4px 0}
+.bsec details.test input{font:inherit;font-size:12px;padding:3px 6px;border-radius:6px;border:1px solid var(--line);background:var(--card);color:var(--ink);width:70px}
+.bsec details.test input[type=datetime-local]{width:auto}
 .chart-box{margin-top:6px}
 svg.chart{width:100%;max-width:760px;height:auto;display:block}
 .chart .c-on{fill:var(--accent);opacity:.14}
@@ -367,31 +351,22 @@ svg.chart{width:100%;max-width:760px;height:auto;display:block}
 .legend .l-room{background:var(--accent)}
 .legend .l-out{background:var(--muted)}
 .legend .l-on{background:var(--accent);opacity:.3;height:10px}
-#est-sub .mode-btns{display:inline-flex;margin-left:6px}
-#est-sub{margin-bottom:10px}
 
 /* ---------- Plant and Heating log on phones ---------- */
 @media (max-width:900px){
-  .boilers{grid-template-columns:1fr}
-  .boiler{padding:12px}
-  .boiler h3{flex-wrap:wrap}
-  .mode-btns button{padding:9px 14px;font-size:14px}
-  .circ small{font-size:13px}
-  .ctl summary{font-size:14px;padding:6px 0}
-  .ctl .autos{max-height:50vh}
-  .ctl label.auto{font-size:14px;padding:6px 2px}
-  .ctl .auto-q,.ctl details.test input{font-size:16px;padding:8px 10px}
-  .ctl details.test label{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:14px}
-  .ctl details.test input{width:96px}
-  .ctl details.test input[type=datetime-local]{width:auto;min-width:0;flex:1}
-  .ctl details.test button,[data-save-takeover]{width:100%;padding:11px;font-size:14px;margin-top:6px}
-  #est-sub .mode-btns{display:flex;margin:8px 0 0}
-  #est-sub .mode-btns button{flex:1}
+  .bsec summary{font-size:14px;padding:6px 0}
+  .bsec .autos{max-height:50vh}
+  .bsec label.auto{font-size:14px;padding:6px 2px}
+  .bsec .auto-q,.bsec details.test input{font-size:16px;padding:8px 10px}
+  .bsec details.test label{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:14px}
+  .bsec details.test input{width:96px}
+  .bsec details.test input[type=datetime-local]{width:auto;min-width:0;flex:1}
+  .bsec details.test button,[data-save-takeover]{width:100%;padding:11px;font-size:14px;margin-top:6px}
   #view-sessions .filters{position:static}
   #view-sessions .filters select{flex:1;font-size:16px;padding:9px 10px}
   .scroll{overflow:visible}
-  #links,#links tbody,#estimates,#estimates tbody,#sessions,#sessions tbody,#est-history,#est-history tbody{display:block;background:none;border:0;border-radius:0}
-  #links thead,#estimates thead,#sessions thead,#est-history thead{display:none}
+  #links,#links tbody,#sessions,#sessions tbody,#est-history,#est-history tbody{display:block;background:none;border:0;border-radius:0}
+  #links thead,#sessions thead,#est-history thead{display:none}
   #links tr.lsum{display:grid;grid-template-columns:1fr 1fr auto;align-items:end;background:var(--card);border:1px solid var(--line);border-radius:14px;margin-bottom:10px;padding:8px 0}
   #links tr.lsum.open{border-bottom-left-radius:0;border-bottom-right-radius:0;margin-bottom:0;border-bottom:0}
   #links tr.lset{display:block;background:var(--card);border:1px solid var(--line);border-top:0;border-radius:0 0 14px 14px;margin-bottom:10px}
@@ -399,18 +374,14 @@ svg.chart{width:100%;max-width:760px;height:auto;display:block}
   #links .lgrid{grid-template-columns:1fr}
   #links tr.lsum td.lmore{grid-row:2;grid-column:3;align-self:end;width:auto;padding-left:0}
   #links tr.nomatch{display:block}
-  #estimates tr,#sessions tr,#est-history tr{display:grid;grid-template-columns:1fr 1fr;background:var(--card);border:1px solid var(--line);border-radius:14px;margin-bottom:10px;padding:8px 0}
-  #links tr.lsum td,#estimates td,#sessions td,#est-history td{display:block;border:0;padding:6px 14px;white-space:normal;min-width:0;overflow-wrap:anywhere}
-  #links td[data-label]::before,#estimates td[data-label]::before,#sessions td[data-label]::before,#est-history td[data-label]::before{content:attr(data-label);display:block;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);margin-bottom:2px}
+  #links tr.lsum td,#sessions td,#est-history td{display:block;border:0;padding:6px 14px;white-space:normal;min-width:0;overflow-wrap:anywhere}
+  #links td[data-label]::before,#sessions td[data-label]::before,#est-history td[data-label]::before{content:attr(data-label);display:block;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);margin-bottom:2px}
   /* the first cell names the card: full width, no label */
-  #links td:first-child,#estimates td:first-child,#sessions td:first-child,#est-history td:first-child{grid-column:1/-1;font-size:15px}
-  #links td:first-child::before,#estimates td:first-child::before,#est-history td:first-child::before{display:none}
+  #links td:first-child,#sessions td:first-child,#est-history td:first-child{grid-column:1/-1;font-size:15px}
+  #links td:first-child::before,#est-history td:first-child::before{display:none}
   /* wide cells: the calculation, notes */
-  #estimates td.calc,#sessions td.note,#est-history td:nth-child(2){grid-column:1/-1}
   #links select,#links input{width:100%;max-width:none;font-size:16px;padding:10px 12px;border-radius:10px}
   #links .lfield input{width:110px}
-  #estimates td.calc{min-width:0;font-size:13px}
-  .est-start{font-size:22px}
   #sessions td.note{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
   #sessions td.note::before{flex-basis:100%}
   #sessions .note input{flex:1;min-width:0;width:auto;font-size:16px;padding:9px 10px}
@@ -419,15 +390,108 @@ svg.chart{width:100%;max-width:760px;height:auto;display:block}
   #sessions tr.chart-row td{padding:0 4px}
   .legend{flex-wrap:wrap;gap:8px 14px}
 }
-#estimates td.m-more{display:none}
 @media (max-width:900px){
   /* estimate cards: only the next event and the estimated start until "Detalii" is opened */
-  #estimates tr:not(.open) td:not(.est-key):not(.m-more){display:none}
-  #estimates td.m-more{display:block;grid-column:1/-1;padding-top:8px}
-  #estimates tr.open td.m-more{order:99}
-  #estimates td.m-more button{width:100%;padding:10px;font-size:14px;border-radius:10px}
 }
-#boilers .autos{max-height:220px;overflow:auto;border:1px solid var(--line);border-radius:8px;padding:6px;margin:6px 0;display:flex;flex-direction:column;gap:2px}
-#boilers label.auto{font-size:13px;display:flex;gap:6px;align-items:baseline}
-#boilers details summary{cursor:pointer;font-size:12px;font-weight:600;margin-top:4px}
-@media (max-width:900px){#boilers label.auto{font-size:14px;padding:6px 2px} #boilers [data-save-floors]{width:100%;padding:11px;font-size:14px}}
+
+/* ---------- Instalație: boilers, one boiler, shared settings ---------- */
+.ptop{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px 16px;margin:4px 0 12px}
+.ptop .sub{margin:0}
+.ptabs button{padding:8px 14px;font-weight:600}
+.alert{display:flex;flex-wrap:wrap;align-items:center;gap:10px 12px;padding:12px 14px;margin-bottom:12px;border-radius:12px;background:var(--pre-bg);color:var(--ink);border:1px solid color-mix(in srgb,var(--pre) 35%,transparent)}
+.alert>span:nth-child(2){flex:1 1 320px}
+.alert .ricon{color:var(--pre);width:24px;height:24px}
+.bgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,460px),1fr));gap:14px}
+.bcard{display:flex;flex-direction:column;gap:12px;padding:16px;border-radius:16px;background:var(--card);border:1px solid var(--line)}
+.bcard.sel{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}
+.bc-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
+.bc-head h3{margin:0;font-size:17px}
+.bc-head>div{min-width:0;overflow-wrap:anywhere}
+.mode-seg{flex:none}
+.mode-seg button.on.act{background:var(--accent);color:#fff}
+.bstate{display:flex;gap:12px;align-items:center;padding:10px 12px;border-radius:12px;background:var(--off-bg)}
+.bstate>div{display:flex;flex-direction:column;min-width:0}
+.bstate span:not(.ricon){font-size:13px;color:var(--muted)}
+.bstate .ricon{width:34px;height:34px;background:rgba(0,0,0,.08)}
+.k-heat .bstate{background:var(--heat-bg)}.k-heat .bstate b,.k-heat .bstate .ricon{color:var(--heat)}
+.k-pre .bstate{background:var(--pre-bg)}.k-pre .bstate b,.k-pre .bstate .ricon{color:var(--pre)}
+.k-idle .bstate{background:var(--idle-bg)}.k-idle .bstate b,.k-idle .bstate .ricon{color:var(--idle)}
+.k-issue .bstate{background:var(--issue-bg)}.k-issue .bstate b,.k-issue .bstate .ricon{color:var(--issue)}
+.tl{position:relative;height:12px;border-radius:6px;background:var(--soft);border:1px solid var(--line);overflow:hidden}
+.tl i{position:absolute;top:0;bottom:0;border-radius:6px}
+.tl .tl-pre{background:repeating-linear-gradient(135deg,color-mix(in srgb,var(--accent) 45%,transparent) 0 4px,transparent 4px 8px);box-shadow:inset 0 0 0 1px var(--accent)}
+.tl .tl-ev{background:var(--accent)}
+.tl .tl-now{left:0;width:4px;background:var(--accent)}
+.tl-axis{display:flex;justify-content:space-between;font-size:11px;color:var(--muted);margin-top:-6px}
+.rchips{display:flex;flex-wrap:wrap;gap:6px}
+.rchip{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:999px;background:var(--soft);border:1px solid var(--line);font-size:13px}
+.rchip i{width:8px;height:8px;border-radius:50%;background:var(--off-bar)}
+.rchip.on i{background:var(--accent)}
+.bc-foot{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;padding-top:10px;border-top:1px solid var(--line);font-size:12px}
+.bdetail{margin-top:18px;background:var(--card);border:1px solid var(--line);border-radius:16px;overflow:hidden;scroll-margin-top:calc(var(--top-h,0px) + 8px)}
+.bdetail:empty{display:none}
+.bd-head{display:flex;align-items:center;gap:8px;padding:14px 18px;border-bottom:1px solid var(--line)}
+.bd-top,.bd-tabs{display:none}
+.bd-cols{display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}
+.bsec{display:flex;flex-direction:column;gap:16px;padding:16px 18px;border-left:1px solid var(--line);min-width:0}
+.bsec:first-child{border-left:0}
+.bcol{display:flex;flex-direction:column;gap:10px;min-width:0}
+.bcol+.bcol{padding-top:14px;border-top:1px solid var(--line)}
+.est{display:flex;flex-direction:column;gap:3px;padding:12px;border-radius:12px;background:var(--soft);border:1px solid var(--line)}
+.est-h{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.est-start{font-size:17px;font-weight:700;color:var(--heat);font-variant-numeric:tabular-nums}
+.est small{font-size:12px}
+.conf{display:inline-block;font-size:11px;font-weight:600;padding:1px 8px;border-radius:999px;border:1px solid var(--line);white-space:nowrap}
+.conf-none,.conf-low{color:var(--issue);background:var(--issue-bg);border-color:transparent}
+.conf-medium{color:var(--pre);background:var(--pre-bg);border-color:transparent}
+.conf-high{color:var(--ok)}
+.blist{list-style:none;margin:0;padding:0}
+.bline{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 0;border-top:1px solid var(--line)}
+.bline:first-child{border-top:0}
+.bline small{display:block;font-size:12px;overflow-wrap:anywhere}
+.bline .bt{font-size:18px;font-variant-numeric:tabular-nums}
+.bctl{display:flex;flex-direction:column;gap:4px;font-size:13px}
+.bctl+.bctl{padding-top:10px;border-top:1px solid var(--line)}
+.btest{margin-top:4px}
+.bsec .autos{max-height:220px;overflow:auto;border:1px solid var(--line);border-radius:8px;padding:6px;margin:6px 0;display:flex;flex-direction:column;gap:2px}
+.bsec label.auto{font-size:13px;display:flex;gap:6px;align-items:baseline}
+.bsec details summary{cursor:pointer;font-size:13px;font-weight:600}
+.bsec [data-save-floors]{align-self:flex-start}
+.sgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr));gap:12px}
+.scard{display:flex;flex-direction:column;gap:6px;padding:16px;border-radius:14px;background:var(--card);border:1px solid var(--line);font-size:13px;color:var(--muted)}
+.scard.warn{border-color:var(--pre);background:var(--pre-bg)}
+.scard .s-h{display:flex;justify-content:space-between;align-items:baseline;gap:10px;flex-wrap:wrap;color:var(--ink);font-size:14px}
+.scard .s-v{font-size:19px;font-variant-numeric:tabular-nums}
+.scard.warn .s-v{color:var(--pre)}
+.swide{margin-top:12px}
+@media (min-width:901px) and (max-width:1250px){
+  .bd-cols{grid-template-columns:1fr 1fr}
+  .bsec:nth-child(3){grid-column:1/-1;border-left:0;border-top:1px solid var(--line);display:grid;grid-template-columns:1fr 1fr;gap:16px}
+  .bsec:nth-child(3) .bcol+.bcol{padding-top:0;border-top:0}
+}
+@media (max-width:900px){
+  .ptop{margin:0 0 10px}
+  .ptabs{width:100%}
+  .ptabs button{flex:1 0 auto;padding:10px 8px}
+  .bcard{padding:14px}
+  .bc-head{flex-wrap:wrap}
+  .bc-foot button{width:100%;padding:11px;font-size:14px}
+  /* one boiler: a full screen of its own, with tabs */
+  .bdetail{display:none;position:fixed;inset:0;z-index:35;margin:0;border:0;border-radius:0;overflow-y:auto;background:var(--bg);padding-bottom:calc(24px + env(safe-area-inset-bottom));overscroll-behavior:contain}
+  body.boiler-open .bdetail{display:block}
+  body.boiler-open{overflow:hidden}
+  .bd-head{position:sticky;top:0;z-index:2;background:var(--bg);padding:8px}
+  .bd-top{display:flex;flex-direction:column;gap:12px;padding:16px}
+  .bd-top .mode-seg{display:grid;grid-template-columns:1fr 1fr}
+  .bd-top .mode-seg button{padding:12px}
+  .bd-tabs{display:grid;position:sticky;top:61px;z-index:1;margin:0 16px}
+  .bd-cols{display:block;padding:0 16px}
+  .bsec{display:none;border:0;padding:0}
+  .bsec.on{display:flex;gap:12px}
+  .bcol{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px;margin-top:12px}
+  .bcol+.bcol{padding-top:16px;border-top:1px solid var(--line)}
+  .bsec label.auto{font-size:15px;padding:8px 2px}
+  .bsec .autos{max-height:50vh}
+  .bsec [data-save-floors],.bsec [data-save-takeover]{width:100%;padding:12px;font-size:15px;margin-top:6px}
+  .bsec details summary{font-size:15px;padding:8px 0}
+}

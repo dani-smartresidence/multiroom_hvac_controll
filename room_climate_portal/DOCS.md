@@ -185,20 +185,31 @@ se închid).
 
 ## 9. Instalația și jurnalul de încălzire
 
-Tab-ul **Instalație** arată fiecare centrală cu circuitul pe care îl folosește (pornit sau oprit, preset,
-cerere de căldură) și un tabel care leagă fiecare cameră de circuitul care o încălzește, de robinetul ei
+Tab-ul **Instalație** are trei sub-tab-uri:
+
+- **Centrale**: câte un card pe centrală, cu ce face acum într-o frază și o culoare (pornit, ar porni în
+  simulare, oprit · pornește la …, indisponibil), butoanele **Simulare / Activ**, o bară cu următoarele
+  24 h (preîncălzirea hașurat, evenimentele plin) și camerele ei cu temperatura lor. **Detalii** deschide
+  centrala (pe calculator sub carduri, pe telefon pe tot ecranul, cu tab-urile Acum / Camere / Comandă):
+  graficul ultimelor 24 h, ora estimată de pornire pentru fiecare cameră cu eveniment, camerele și etajele
+  ei, decizia controlerului, testul și automatizările preluate.
+- **Camere și senzori**: tabelul de mai jos.
+- **Setări comune**: valorile din configurație (antiîngheț, histerezis, oprire anticipată…) explicate, și
+  ce oră de pornire folosesc paginile camerelor. Dacă antiîngheț-ul e peste 12 °C, sus apare un avertisment.
+
+**Camere și senzori** leagă fiecare cameră de circuitul care o încălzește, de robinetul ei
 (un switch pe distribuitor, dacă are) și de senzorul ei de temperatură. Valorile marcate *ghicit* vin din
 zona camerei: un switch `*_relay` devine robinetul, senzorul de temperatură al zonei devine senzorul.
 Alege o valoare ca s-o păstrezi, alege „–” ca să revii la ce a fost ghicit. **Încălzire** stabilește dacă
 o cameră urmează evenimentele din calendar, are nevoie doar de antiîngheț sau nu se încălzește deloc.
 
-Lista **Camere** arată pentru fiecare cameră doar numele, ținta de confort și temperatura de acum;
+Lista **Camere și senzori** arată pentru fiecare cameră doar numele, ținta de confort și temperatura de acum;
 **Setări** deschide legăturile ei. Implicit sunt afișate doar camerele de pe un circuit pornit; **Toate**,
 **Fără circuit** și **Cu probleme** schimbă filtrul, iar căutarea găsește după cameră, etaj, centrală,
 circuit, robinet sau senzor. Filtrul, căutarea și camerele deschise rămân până închizi pagina.
 
 Fiecare cameră e legată implicit de circuitul centralei etajului ei: centrala încălzește camerele de pe
-etajele alese la **Alege etajele** pe cardul ei din Centrale (implicit Parter → `parter`, Etaj 1 → `etaj1`,
+etajele alese la **Etajele ei** (Centrale → Detalii → Camere) (implicit Parter → `parter`, Etaj 1 → `etaj1`,
 Demisol → `demisol`, iar Sala Plen încălzește Sala Mare și P07). Un etaj aparține unei singure centrale, iar
 alegerea făcută pe o cameră rămâne prioritară. Senzorii centralelor și senzorul de exterior nu sunt niciodată
 ghiciți ca temperatură a camerei.
@@ -223,9 +234,9 @@ Adaugă o notă unei rulări ca să marchezi un test, de exemplu „Test A, un c
 
 ## 10. Ora estimată de pornire
 
-Secțiunea **Ora estimată de pornire** din tab-ul Instalație are câte un rând pentru fiecare circuit cu o
-cameră legată care are un eveniment cu oră în viitor. Rândul arată camera care are nevoie prima de
-căldură, când trebuie pornit circuitul pentru ea și cum e calculată ora:
+În Instalație → Centrale → **Detalii**, coloana **Ora estimată de pornire** are câte un card pentru fiecare
+cameră legată de centrală care are un eveniment cu oră în viitor, în ordinea pornirii. Cardul arată când
+trebuie pornit circuitul pentru ea și cum e calculată ora:
 
 ```
 preîncălzire = timp mort + (țintă − temperatura camerei la pornire) ÷ viteza de încălzire + 15 min rezervă
@@ -244,16 +255,13 @@ preîncălzire = timp mort + (țintă − temperatura camerei la pornire) ÷ vit
   Instalație, altfel `default_target_temp`.
 - **Preîncălzirea folosită acum**: timpul fix folosit efectiv de preîncălzire, pentru comparație.
 
-Pe telefon, cardul arată doar următorul eveniment și ora estimată; **Detalii** deschide restul.
-
 Tab-ul **Jurnal încălzire** se încheie cu **Estimat față de realitate**: ultima estimare făcută înainte de
 ora estimată de pornire a fiecărui eveniment, apoi, după eveniment, când a pornit de fapt circuitul,
 temperatura camerei la începutul evenimentului și când a ajuns camera la țintă.
 
 ## 11. Comanda încălzirii (comutarea circuitelor)
 
-Secțiunea **Comanda încălzirii** din tab-ul Instalație are câte un card pentru fiecare centrală, în unul
-din două moduri:
+Fiecare card din Instalație → **Centrale** are butoanele pentru unul din două moduri:
 
 - **Simulare** (implicit): add-on-ul decide în fiecare minut ce ar face cu circuitul și arată decizia
   („Ar porni: preîncălzire pentru Sala Mare”). Nu se trimite nimic la HA.
@@ -307,7 +315,7 @@ Viteza de încălzire se învață doar din rulările de preîncălzire, evenime
 circuitul a ținut camera la minim sau la antiîngheț nu e o rampă și nu intră în model. Dintre rulările vechi,
 salvate înainte ca motivul deschiderii să fie reținut, sunt ignorate cele sub 0,25 °C/h (erau aproape toate de
 minim). O preîncălzire lentă, cu motivul salvat, intră în model: atât de repede se încălzește camera.
-Cardul din Comanda încălzirii arată minimul fiecărei camere.
+Detaliile centralei (tab-ul Comandă pe telefon) arată minimul fiecărei camere.
 
 **La timp sau întârziat.** În timpul preîncălzirii, add-on-ul calculează când ajunge camera la țintă din
 ce face ea de fapt. Dacă asta e cu mai mult de `late_margin_minutes` (10) după începutul evenimentului,
@@ -317,7 +325,7 @@ cardul scrie „întârzie” și primești o notificare pe eveniment.
 de așteptare folosesc atunci temperatura prognozată pentru fiecare interval de preîncălzire, nu
 temperatura de acum.
 
-**Ora estimată pe paginile camerelor.** Deasupra estimărilor, alege *Ora estimată* ca paginile
+**Ora estimată pe paginile camerelor.** În Instalație → **Setări comune**, alege *Ora estimată* ca paginile
 camerelor, `sensor.<cameră>_next_precondition` și intervalul „eveniment în desfășurare” să folosească
 preîncălzirea estimată a fiecărei camere pentru următorul ei eveniment, în loc de timpul fix. *Timpul
 fix* revine la valoarea fixă.
