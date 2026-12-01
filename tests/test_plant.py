@@ -6,7 +6,7 @@ import pytest
 
 from portal.datalog import BUCKET_S, HEARTBEAT_S, DataLog
 from portal.rooms import Room
-from portal.sessions import SessionTracker, _n_open, analyze_cooling, analyze_heating, room_key
+from portal.sessions import GLITCH_S, SessionTracker, _n_open, analyze_cooling, analyze_heating, room_key
 from portal.topology import Topology, TopologyError, is_circuit_open
 
 T0 = 1_800_000_000  # a fixed epoch second, so runs are reproducible
@@ -211,7 +211,8 @@ def test_tracker_measures_a_heat_run(tmp_path):
     tracker.observe("climate.zone1_2", False, T0 + 5, 1)  # baseline for the second circuit
     tracker.observe("climate.zone1_2", True, T0 + 3600, 2)
     tracker.observe("climate.sala_plen1", False, T0 + 4 * 3600, 1)
-    runs = tracker.take_done(T0 + 4 * 3600)
+    assert tracker.take_done(T0 + 4 * 3600) == []  # confirmed only after GLITCH_S
+    runs = tracker.take_done(T0 + 4 * 3600 + GLITCH_S)
     assert [r.kind for r in runs] == ["heat"]
     ids = tracker.finalize(runs)
     row = log.sessions()[0]
@@ -248,3 +249,30 @@ def test_rename_circuits_in_log(tmp_path):
     assert log.keys() == ["circuit:climate.etaj1:on", "circuit:climate.etaj_1_2:on"]
     assert log.last("circuit:climate.etaj1:on") == 1.0 and log.sessions()[0]["circuit"] == "climate.etaj1"
     assert log.rename_circuits({"climate.etaj_1": "climate.etaj1"}) == 0
+
+
+def test_tracker_ignores_cloud_glitches(tmp_path):
+    """Ariston reports its old state for a few seconds after a command: Winter, Summer 3 s later, Winter again."""
+    topo = make_topology(tmp_path, TWO_CIRCUITS)
+    tracker = SessionTracker(DataLog(tmp_path / "h.db"), topo, default_target=20.0)
+    c = "climate.sala_plen1"
+    tracker.observe(c, False, T0, 0)
+    tracker.observe(c, True, T0 + 100, 1, "frost")
+    tracker.observe(c, False, T0 + 103, 0)  # the glitch
+    tracker.observe(c, True, T0 + 134, 1, "frost")
+    assert tracker.take_done(T0 + 600) == []
+    run = tracker.runs[c]
+    assert run.kind == "heat" and run.start == T0 + 100 and run.reason == "frost"
+    # and the other way round: closed, open for 20 s, closed again keeps the cool run going
+    tracker.observe(c, False, T0 + 3600, 0)
+    heat = tracker.take_done(T0 + 3600 + GLITCH_S)
+    assert [(r.kind, r.start, r.end) for r in heat] == [("heat", T0 + 100, T0 + 3600)]
+    cool = tracker.runs[c]
+    tracker.observe(c, True, T0 + 7200, 1)
+    tracker.observe(c, False, T0 + 7220, 0)
+    tracker.take_done(T0 + 8000)
+    assert tracker.runs[c] is cool and cool.start == T0 + 3600
+    # a real switch, held longer than GLITCH_S, still ends the run
+    tracker.observe(c, True, T0 + 9000, 1)
+    done = tracker.take_done(T0 + 9000 + GLITCH_S)
+    assert [(r.kind, r.start) for r in done] == [("cool", T0 + 3600)] and tracker.runs[c].start == T0 + 9000
