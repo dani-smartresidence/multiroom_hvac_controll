@@ -324,3 +324,7 @@ svg.chart{width:100%;max-width:760px;height:auto;display:block}
 }
 .maint{margin-top:10px;padding-top:8px;border-top:1px dashed var(--line)}
 .maint .tctl{align-items:center}
+#boilers .autos{max-height:220px;overflow:auto;border:1px solid var(--line);border-radius:8px;padding:6px;margin:6px 0;display:flex;flex-direction:column;gap:2px}
+#boilers label.auto{font-size:13px;display:flex;gap:6px;align-items:baseline}
+#boilers details summary{cursor:pointer;font-size:12px;font-weight:600;margin-top:4px}
+@media (max-width:900px){#boilers label.auto{font-size:14px;padding:6px 2px} #boilers [data-save-floors]{width:100%;padding:11px;font-size:14px}}

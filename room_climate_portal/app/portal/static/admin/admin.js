@@ -382,6 +382,7 @@ var LOG_Q = "";
         .map(function (k) { return FIELD[k] + " " + esc(a[k] == null ? "automat" : a[k]); }).join(", ");
       case "session_note": return "Notă în jurnalul de încălzire: " + esc(a.note || "ștearsă");
       case "print_caption": return "Text la printare: " + esc(a.new);
+      case "boiler_floors": return "Etajele centralei: " + esc((a.old || []).join(", ") || "niciunul") + " → " + esc((a.new || []).join(", ") || "niciunul");
       case "maintain_temp": return "Între întâlniri: " + (a.old == null ? "oprit" : num(a.old) + " °C") + " → " + (a.new == null ? "oprit" : num(a.new) + " °C");
       case "lead_time": return a.room === "all" ? "Preîncălzire pentru toate camerele: " + esc(a.new) + " min"
         : "Preîncălzire " + esc(a.old) + " → " + esc(a.new) + " min" + (a.source !== "room" ? " (înapoi la valoarea comună)" : "");

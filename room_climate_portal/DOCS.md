@@ -178,6 +178,12 @@ Lista **Camere** arată pentru fiecare cameră doar numele, ținta de confort ș
 **Fără circuit** și **Cu probleme** schimbă filtrul, iar căutarea găsește după cameră, etaj, centrală,
 circuit, robinet sau senzor. Filtrul, căutarea și camerele deschise rămân până închizi pagina.
 
+Fiecare cameră e legată implicit de circuitul centralei etajului ei: centrala încălzește camerele de pe
+etajele alese la **Alege etajele** pe cardul ei din Centrale (implicit Parter → `parter`, Etaj 1 → `etaj1`,
+Demisol → `demisol`, iar Sala Plen încălzește Sala Mare și P07). Un etaj aparține unei singure centrale, iar
+alegerea făcută pe o cameră rămâne prioritară. Senzorii centralelor și senzorul de exterior nu sunt niciodată
+ghiciți ca temperatură a camerei.
+
 Centralele se creează la prima pornire și se salvează în `/data/topology.json`. Se folosește doar primul
 circuit al fiecărei centrale: `climate.sala_plen1`, `climate.parter1`, `climate.etaj1` și
 `climate.demisol1`. Add-on-ul arată fiecare circuit cu numele lui din HA (un nume setat în registrul de
