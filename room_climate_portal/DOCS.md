@@ -21,7 +21,7 @@ valoare scrisă și nesalvată) așteaptă până termini.
 | Zonă (Area) | O zonă pentru fiecare cameră (Setări → Zone). Pune pe ea eticheta **`qr_room`**. |
 | Termostat | Entitatea `climate` a camerei, asociată acelei zone (direct sau prin dispozitivul ei). |
 | Calendar | Un calendar pentru fiecare cameră în zonă, de exemplu un Local Calendar `calendar.camera_204`. |
-| Preîncălzire | Se setează din administrare: **Preîncălzire: toate camerele** (120 min implicit) și, pe cameră, câmpul „Pornește cu … min înainte de evenimente” din coloana **Calendar și preîncălzire**. Helper-ele de preîncălzire din HA nu mai sunt citite. |
+| Preîncălzire | Se setează din administrare: **Pentru toate camerele → Preîncălzire pentru toate** (120 min implicit) și, pe cameră, câmpul „Pornește cu … min înainte de evenimente” din tab-ul **Program** al camerei. Helper-ele de preîncălzire din HA nu mai sunt citite. |
 | Umiditate (opțional) | Orice senzor de umiditate din zonă apare automat. |
 
 Descrierea unui eveniment poate avea o linie opțională:
@@ -46,8 +46,8 @@ din pagina de administrare.
   atributele `target_temperature`, `event_summary`, `event_start`, `climate_entity`.
 
 **Text la printare**: linia de sub fiecare cod QR pe foaia printată. Se setează pentru toate camerele cu
-**Text la printare: toate camerele** (implicit „Scanează- Termostat”) sau pe cameră cu **Modifică**, lângă
-„Text la printare” în coloana Cod QR.
+**Pentru toate camerele → Text la printare pentru toate** (implicit „Scanează- Termostat”) sau pe cameră cu
+**Modifică**, lângă „Text la printare” în tab-ul **Acces oaspeți** al camerei.
 
 Setări pe cameră: copiază `rooms.example.yaml` în `/addon_configs/<id>_room_climate_portal/rooms.yaml`.
 
@@ -106,8 +106,8 @@ Nu se poate: adresa Nabu Casa ajunge doar la HA. Folosește una dintre variantel
 
 ## 4. PIN (opțional)
 
-În tab-ul **Camere**, fiecare cameră are **Setează PIN / Schimbă PIN-ul / Șterge PIN-ul**, iar **PIN
-pentru toate camerele** pune (sau șterge, dacă îl lași gol) același PIN peste tot. Cu PIN, telefonul îl
+În tab-ul **Camere**, la **Acces oaspeți**, fiecare cameră are **Setează PIN / Schimbă / Șterge**, iar
+**Pentru toate camerele → Același PIN peste tot** pune (sau șterge, dacă îl lași gol) același PIN peste tot. Cu PIN, telefonul îl
 cere o dată și îl ține minte `pin_remember_hours`; schimbarea PIN-ului deconectează toate telefoanele din
 acea cameră. După `pin_max_attempts` încercări greșite, telefonul e blocat `pin_lockout_minutes`, iar o
 cameră acceptă cel mult 50 de încercări greșite pe oră, în total.
@@ -159,10 +159,29 @@ e numărul camerei) poate fi încercat de oricine, așa că pune PIN acestor cam
 
 ## 8. Printează codurile QR
 
-Deschide **Încălzire camere** din bara laterală HA. Tab-ul **Camere** listează toate camerele, cu ce s-a
-găsit (și ce lipsește), temperaturile live, următorul eveniment și codul QR. **Printează toate codurile
-QR** dă o foaie A4; **Cod aleator nou** înlocuiește codul unei camere (eticheta veche nu mai funcționează
-imediat, paginile deschise se închid).
+Deschide **Încălzire camere** din bara laterală HA. Tab-ul **Camere** listează camerele pe etaje, fiecare
+cu ce face acum, într-o singură frază și o culoare: **încălzește** (portocaliu), **pornește** curând
+(galben, cu ora), **așteaptă** (albastru), **problemă** (roșu, de exemplu fără calendar sau termostat
+indisponibil) sau **nu se încălzește** (gri). Lângă ea: temperatura camerei → ținta de acum și următorul
+eveniment cu ora de preîncălzire. Cele patru căsuțe de sus numără camerele din fiecare stare și filtrează
+lista; dedesubt se caută, se alege etajul și se filtrează după PIN sau încălzire manuală.
+
+Un clic pe o cameră o deschide (pe calculator în dreapta listei, pe telefon pe tot ecranul, cu **‹** sau
+butonul Înapoi ca să revii la listă), cu trei tab-uri:
+
+- **Încălzire**: temperatura, modul și presetul camerei și temperatura **Între întâlniri**.
+- **Program**: următoarele evenimente din calendar, cu ținta și ora de preîncălzire, și minutele de
+  preîncălzire ale camerei.
+- **Acces oaspeți**: codul QR și linkul, codurile (personalizat, ușor de citit, aleator nou), PIN-ul,
+  **Doar vizualizare** și textul la printare.
+
+Acțiunile pentru toate camerele (PIN, preîncălzire, text la printare, doar vizualizare, recitirea camerelor
+din HA) sunt în meniul **Pentru toate camerele**. Jurnalul modificărilor are tab-ul lui, **Modificări**.
+Pe telefon, tab-urile sunt în bara de jos a ecranului.
+
+**Printează codurile QR** dă o foaie A4 (sau doar camerele afișate, cu **Printează afișate**); **Cod
+aleator nou** înlocuiește codul unei camere (eticheta veche nu mai funcționează imediat, paginile deschise
+se închid).
 
 ## 9. Instalația și jurnalul de încălzire
 
@@ -268,7 +287,7 @@ așteaptă). Robinetul unei camere e deschis doar cât timp camera lui are nevoi
 3. **Robinetele de la Parter.** Releele `switch.p0X_…_relay` sunt comandate și de termostatele generice
    `climate.p0X_…_thermostat`. Oprește acele termostate înainte să pui Parterul pe Activ, altfel se bat.
 
-Fiecare comutare făcută de add-on apare în Modificări recente („Controler: … → Winter (preîncălzire, …)”).
+Fiecare comutare făcută de add-on apare în tab-ul Modificări („Controler: … → Winter (preîncălzire, …)”).
 
 ## 12. Economie, avertismente, teste și grafice
 

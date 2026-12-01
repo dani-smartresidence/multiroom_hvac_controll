@@ -12,88 +12,98 @@
 </head>
 <body>
 <header class="top">
-  <div>
-    <h1>Camere și încălzire</h1>
+  <div class="top-l">
+    <h1>Încălzire camere</h1>
     <p class="sub" id="status">Se încarcă…</p>
     <nav class="views" aria-label="Secțiuni">
-      <a href="#" data-view="rooms">Camere</a>
-      <a href="#plant" data-view="plant">Instalație</a>
-      <a href="#sessions" data-view="sessions">Jurnal încălzire</a>
+      <a href="#" data-view="rooms"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10 12 3l9 7v10a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>Camere</a>
+      <a href="#plant" data-view="plant"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V9l8-5 8 5v11M9 20v-6h6v6"/></svg>Instalație</a>
+      <a href="#sessions" data-view="sessions"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19V5M4 19h16M8 15l3-4 3 2 5-6"/></svg><span>Jurnal<span class="d-only"> încălzire</span></span></a>
+      <a href="#changes" data-view="changes"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 8v4l3 2M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z"/></svg>Modificări</a>
     </nav>
   </div>
   <div class="actions">
-    <button type="button" id="pin-all">PIN pentru toate camerele</button>
-    <button type="button" id="lead-all">Preîncălzire: toate camerele</button>
-    <button type="button" id="caption-all">Text la printare: toate camerele</button>
-    <button type="button" id="vo-all">Doar vizualizare: toate camerele</button>
-    <button type="button" id="reload">Recitește camerele</button>
+    <details class="menu" id="all-menu">
+      <summary class="button"><span class="d-only">Pentru toate camerele</span><span class="m-only">Toate camerele</span> <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary>
+      <div class="menu-pop">
+        <button type="button" id="pin-all">Același PIN peste tot</button>
+        <button type="button" id="lead-all">Preîncălzire pentru toate</button>
+        <button type="button" id="caption-all">Text la printare pentru toate</button>
+        <button type="button" id="vo-all">Doar vizualizare peste tot</button>
+        <button type="button" id="reload">Recitește camerele din HA</button>
+      </div>
+    </details>
     <a class="button" id="print-shown" href="print?auto=1" target="_blank" rel="noopener" hidden>Printează afișate</a>
-    <a class="button primary" href="print?auto=1" target="_blank" rel="noopener">Printează toate codurile QR</a>
+    <a class="button primary" href="print?auto=1" target="_blank" rel="noopener"><span class="d-only">Printează codurile QR</span><span class="m-only">Printează QR</span></a>
   </div>
 </header>
 <main id="view-rooms">
-  <div class="filters" id="filters" hidden>
-    <input type="search" id="q" placeholder="Caută cameră, etaj, cod, entitate…" aria-label="Caută camere" autocomplete="off">
-    <div class="chips" id="chips" role="group" aria-label="Filtru">
-      <button type="button" data-f="all" class="on">Toate</button>
-      <button type="button" data-f="heating">Încălzesc</button>
-      <button type="button" data-f="manual">Manual / planificat</button>
-      <button type="button" data-f="event">Eveniment în 24 h</button>
-      <button type="button" data-f="pin">Cu PIN</button>
-      <button type="button" data-f="nopin">Fără PIN</button>
-      <button type="button" data-f="viewonly">Doar vizualizare</button>
-      <button type="button" data-f="issues">Probleme</button>
+  <div id="filters" hidden>
+    <div class="tiles" id="tiles" role="group" aria-label="Rezumat și filtru">
+      <button type="button" data-f="heating" class="k-heat"><b></b><span>încălzesc acum</span></button>
+      <button type="button" data-f="soon" class="k-pre"><b></b><span>pornesc în 24 h</span></button>
+      <button type="button" data-f="issues" class="k-issue"><b></b><span>au o problemă</span></button>
+      <button type="button" data-f="all"><b></b><span>camere în total</span></button>
     </div>
-    <span class="count" id="count"></span>
+    <div class="filters">
+      <input type="search" id="q" placeholder="Caută cameră, eveniment, entitate…" aria-label="Caută camere" autocomplete="off">
+      <div class="seg" id="floors" role="group" aria-label="Etaj"></div>
+      <div class="chips" id="chips" role="group" aria-label="Alte filtre">
+        <button type="button" data-f="manual">Manual / planificat</button>
+        <button type="button" data-f="pin">Cu PIN</button>
+        <button type="button" data-f="nopin">Fără PIN</button>
+        <button type="button" data-f="viewonly">Doar vizualizare</button>
+      </div>
+      <span class="count" id="count"></span>
+    </div>
   </div>
-  <table id="rooms">
-    <thead><tr><th>Cameră</th><th>Termostatul acum</th><th>Setările camerei <span class="th-sub">aplicate acum · revin după evenimente</span></th><th>Calendar și preîncălzire</th><th>Următorul eveniment</th><th>Cod QR</th><th>PIN</th></tr></thead>
-    <tbody></tbody>
-  </table>
-  <p class="empty" id="empty" hidden>Nu am găsit nicio cameră. Pune eticheta <code id="label"></code> pe zona (Area) fiecărei camere în Home Assistant (Setări → Zone) sau listează camerele în <code>/addon_configs/…room_climate_portal/rooms.yaml</code>, apoi apasă „Recitește camerele”.</p>
-
-  <h2>Modificări recente <button id="audit-toggle" class="small">Ascunde</button></h2>
-<div class="filters" id="log-filter">
-  <input type="search" id="logq" placeholder="Caută în jurnal…" autocomplete="off" aria-label="Caută în jurnal">
-  <div class="filter-select">
-    <label for="log-action-filter">Acțiune:</label>
-    <select id="log-action-filter">
-      <option value="all" selected>Toate</option>
-      <option value="view_only">Doar vizualizare</option>
-      <option value="changes_allowed">Modificări permise</option>
-      <option value="set_preset">Preset</option>
-      <option value="code_readable">QR ușor de citit</option>
-      <option value="code_custom">QR personalizat</option>
-      <option value="set_hvac_mode">Mod termostat</option>
-      <option value="set_temperature">Temperatură</option>
-      <option value="rotate_token">Cod QR nou</option>
-      <option value="heating_on">Încălzire pornită</option>
-      <option value="heating_until">Încălzire până la</option>
-      <option value="heating_planned">Încălzire planificată</option>
-      <option value="heating_plan_cancelled">Planificare anulată</option>
-      <option value="heating_off">Încălzire oprită</option>
-      <option value="setback">Coborâre temperatură</option>
-      <option value="hold_end_eco">Sfârșit manual → Eco</option>
-      <option value="restore_default">Revenire la setări</option>
-      <option value="hold_end_kept_for_event">Sfârșit manual, păstrat pentru eveniment</option>
-      <option value="lead_time">Preîncălzire</option>
-      <option value="print_caption">Text la printare</option>
-      <option value="plant_link">Legătură instalație</option>
-      <option value="session_note">Notă în jurnal</option>
-      <option value="control">Circuit comutat</option>
-      <option value="control_mode">Mod de comandă</option>
-      <option value="control_error">Eroare de comandă</option>
-      <option value="notify">Notificare</option>
-      <option value="test_scheduled">Test programat</option>
-      <option value="lead_mode">Mod preîncălzire</option>
-      <option value="maintain_temp">Între întâlniri</option>
-      <option value="boiler_floors">Etajele centralei</option>
-    </select>
+  <div class="rooms-wrap">
+    <div class="rlist" id="rooms" role="list"></div>
+    <aside class="rpanel" id="room-panel" aria-label="Detaliile camerei"></aside>
   </div>
-  <div class="chips" id="log-chips" role="group" aria-label="Filtrează jurnalul">
-    <button type="button" data-f="all" class="on">Toate</button>
+  <p class="empty" id="empty" hidden>Nu am găsit nicio cameră. Pune eticheta <code id="label"></code> pe zona (Area) fiecărei camere în Home Assistant (Setări → Zone) sau listează camerele în <code>/addon_configs/…room_climate_portal/rooms.yaml</code>, apoi apasă „Recitește camerele din HA”.</p>
+</main>
+<main id="view-changes" hidden>
+  <h2>Modificări recente</h2>
+  <div class="filters" id="log-filter">
+    <input type="search" id="logq" placeholder="Caută în jurnal (cameră, modificare, telefon)…" autocomplete="off" aria-label="Caută în jurnal">
+    <div class="filter-select">
+      <label for="log-action-filter">Acțiune:</label>
+      <select id="log-action-filter">
+        <option value="all" selected>Toate</option>
+        <option value="view_only">Doar vizualizare</option>
+        <option value="changes_allowed">Modificări permise</option>
+        <option value="set_preset">Preset</option>
+        <option value="code_readable">QR ușor de citit</option>
+        <option value="code_custom">QR personalizat</option>
+        <option value="set_hvac_mode">Mod termostat</option>
+        <option value="set_temperature">Temperatură</option>
+        <option value="rotate_token">Cod QR nou</option>
+        <option value="heating_on">Încălzire pornită</option>
+        <option value="heating_until">Încălzire până la</option>
+        <option value="heating_planned">Încălzire planificată</option>
+        <option value="heating_plan_cancelled">Planificare anulată</option>
+        <option value="heating_off">Încălzire oprită</option>
+        <option value="setback">Coborâre temperatură</option>
+        <option value="hold_end_eco">Sfârșit manual → Eco</option>
+        <option value="restore_default">Revenire la setări</option>
+        <option value="hold_end_kept_for_event">Sfârșit manual, păstrat pentru eveniment</option>
+        <option value="lead_time">Preîncălzire</option>
+        <option value="print_caption">Text la printare</option>
+        <option value="plant_link">Legătură instalație</option>
+        <option value="session_note">Notă în jurnal</option>
+        <option value="control">Circuit comutat</option>
+        <option value="control_mode">Mod de comandă</option>
+        <option value="control_error">Eroare de comandă</option>
+        <option value="notify">Notificare</option>
+        <option value="test_scheduled">Test programat</option>
+        <option value="lead_mode">Mod preîncălzire</option>
+        <option value="maintain_temp">Între întâlniri</option>
+        <option value="boiler_floors">Etajele centralei</option>
+      </select>
+    </div>
+    <span class="count" id="log-count"></span>
   </div>
-</div>
   <table id="audit">
     <thead><tr><th>Ora</th><th>Cameră</th><th>Modificare</th><th>Telefon</th></tr></thead>
     <tbody></tbody>

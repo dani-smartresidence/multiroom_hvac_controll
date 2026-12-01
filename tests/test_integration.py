@@ -137,6 +137,17 @@ async def test_admin_rotate_invalidates_old_code(env):
     assert sheet.count('class="card"') == 3
 
 
+async def test_admin_room_rows_carry_panel_fields(env):
+    _, portal, _, admin = env
+    rooms = {r["id"]: r for r in await (await admin.get("/api/rooms")).json()}
+    r = rooms["camera_204"]
+    assert r["next_event"] is not None and r["events"][0] == r["next_event"]
+    assert all(not e["all_day"] for e in r["events"]) and len(r["events"]) <= 5
+    assert "precondition_start" in r["events"][0]
+    for room in rooms.values():
+        assert {"circuit_on", "category", "boiler_name"} <= room.keys()
+        assert isinstance(room["circuit_on"], bool)
+
 
 async def test_pin_flow(env):
     _, portal, guest, admin = env

@@ -9,135 +9,316 @@
   function num(v) { return v == null ? "–" : Number(v).toFixed(1).replace(".", ","); }
   var TZ;
   function time(iso) { return new Date(iso).toLocaleString("ro-RO", { weekday: "short", hour: "2-digit", minute: "2-digit", timeZone: TZ }); }
-
   function hm(iso) { return new Date(iso).toLocaleTimeString("ro-RO", { hour: "2-digit", minute: "2-digit", timeZone: TZ }); }
+  function dayKey(d) { return new Date(d).toLocaleDateString("ro-RO", { timeZone: TZ }); }
+  // "azi 08:10", "mâine 07:40", "dum. 10:00"
+  function when2(iso) {
+    var d = new Date(iso), now = Date.now();
+    if (dayKey(d) === dayKey(now)) return "azi " + hm(iso);
+    if (dayKey(d) === dayKey(now + DAY)) return "mâine " + hm(iso);
+    return time(iso);
+  }
+  function cap(s) { s = String(s || ""); return s.charAt(0).toUpperCase() + s.slice(1); }
+  function wide() { return window.matchMedia("(min-width: 901px)").matches; }
+
+  // ------------------------------------------------------------ what each room is doing
+  var DAY = 86400000;
+  var FLAME = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2c2 4 6 6 6 11a6 6 0 0 1-12 0c0-3 2-5 3-7 1 2 2 3 3 3 0-3-1-5 0-7z" fill="currentColor"/></svg>';
+  var ICON = {
+    heat: FLAME,
+    pre: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 7v5l3 2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>',
+    idle: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12h12" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/></svg>',
+    off: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7 7 17" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>',
+    issue: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 2 21h20L12 3z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M12 10v5M12 18h.01" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>'
+  };
+  var LOCK = '<svg viewBox="0 0 24 24" role="img" aria-label="Cu PIN"><title>Cu PIN</title><rect x="5" y="11" width="14" height="10" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4" fill="none" stroke="currentColor" stroke-width="2"/></svg>';
+  var EYE = '<svg viewBox="0 0 24 24" role="img" aria-label="Doar vizualizare"><title>Doar vizualizare</title><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="2"/></svg>';
+  var CHEV = '<svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6" fill="none" stroke="currentColor" stroke-width="2"/></svg>';
+
+  function isHeating(r) { return !!(r.available && r.hvac_mode !== "off" && r.heating_on); }
+  // The room's events that still matter: a missing room calendar is not a problem when the room has no events anyway.
+  function roomIssues(r) {
+    return (r.issues || []).filter(function (i) { return !(String(i).indexOf("missing_climate") === 0 && r.circuit); });
+  }
+  function eventWindow(ev, now) {
+    if (!ev) return null;
+    var pre = new Date(ev.precondition_start || ev.start).getTime(), start = new Date(ev.start).getTime(), end = new Date(ev.end).getTime();
+    if (now >= start && now < end) return "during";
+    if (now >= pre && now < start) return "preheat";
+    if (pre > now && pre - now < DAY) return "soon";
+    return null;
+  }
+  // One status per room: kind (heat, pre, idle, off, issue) and a short sentence.
+  function state(r) {
+    var now = Date.now(), ev = r.next_event, win = eventWindow(ev, now);
+    var heating = isHeating(r) || !!r.circuit_on;
+    if (r.category === "none") return { k: "off", text: "Nu se încălzește" };
+    if (r.hold) return { k: "heat", text: (r.hold.kind === "planned" ? "Perioadă planificată" : "Manual de la oaspeți") + " până la " + hm(r.hold.end) };
+    if (win === "during") return { k: heating ? "heat" : "idle", text: (heating ? "Încălzește · " : "La temperatură · ") + "eveniment acum: " + ev.summary };
+    if (win === "preheat") return { k: "heat", text: "Preîncălzește pentru " + ev.summary + " (" + hm(ev.start) + ")" };
+    if (heating) return { k: "heat", text: r.circuit_on && !isHeating(r) ? "Circuitul încălzește" : "Încălzește" };
+    var issues = roomIssues(r);
+    if (issues.length) return { k: "issue", text: cap(issueText(issues[0])) };
+    if (r.climate && !r.available) return { k: "issue", text: "Termostat indisponibil" };
+    if (r.current == null && r.circuit) return { k: "issue", text: "Fără temperatură în cameră" };
+    if (win === "soon") return { k: "pre", text: "Pornește " + when2(ev.precondition_start) };
+    return { k: "idle", text: r.maintain_temp != null ? "Așteaptă · ține cel puțin " + num(r.maintain_temp) + " °C" : "Așteaptă" };
+  }
+  // The temperature the room is heading to now.
+  function aim(r) {
+    if (r.climate && r.available && r.hvac_mode !== "off" && r.target != null) return r.target;
+    var win = eventWindow(r.next_event, Date.now());
+    if (win === "during" || win === "preheat") return r.next_event.target;
+    return r.maintain_temp;
+  }
+  function bar(r) {
+    var t = aim(r);
+    if (r.current == null || t == null) return 0;
+    return Math.max(4, Math.min(100, Math.round(100 - (t - r.current) * 20)));
+  }
 
   // ------------------------------------------------------------ search / filter
-  var ROOMS = [], FILTER = "all";
-var LOGS = [];
-var LOG_ACTION_FILTER = "all";
-var LOG_Q = "";
-  try { FILTER = sessionStorage.getItem("rcp-admin-filter") || "all"; $("#q").value = sessionStorage.getItem("rcp-admin-q") || ""; } catch (e) { /* ignore */ }
-  function fold(s) { return String(s == null ? "" : s).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase(); }
+  var ROOMS = [], FILTER = "all", FLOOR = "", SEL = null, TAB = "heat";
+  var LOGS = [];
+  try {
+    FILTER = sessionStorage.getItem("rcp-admin-filter") || "all";
+    FLOOR = sessionStorage.getItem("rcp-admin-floor") || "";
+    SEL = sessionStorage.getItem("rcp-admin-room") || null;
+    TAB = sessionStorage.getItem("rcp-admin-tab") || "heat";
+    $("#q").value = sessionStorage.getItem("rcp-admin-q") || "";
+  } catch (e) { /* ignore */ }
+  function remember(k, v) { try { if (v == null || v === "") sessionStorage.removeItem(k); else sessionStorage.setItem(k, v); } catch (e) { /* ignore */ } }
+  function fold(s) { return String(s == null ? "" : s).normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase(); }
   function haystack(r) {
-    return fold([r.name, r.subtitle, r.id, r.climate, r.calendar, r.url, r.hvac_mode, r.next_event && r.next_event.summary].join(" "));
+    return fold([r.name, r.subtitle, r.id, r.climate, r.calendar, r.url, r.boiler_name, state(r).text,
+      (r.events || []).map(function (e) { return e.summary; }).join(" ")].join(" "));
   }
-  var DAY = 86400000;
   var TESTS = {
     all: function () { return true; },
-    heating: function (r) { return r.hvac_mode && r.hvac_mode !== "off" && r.hvac_mode !== "unavailable"; },
+    heating: function (r) { return state(r).k === "heat"; },
+    soon: function (r) { return state(r).k === "pre"; },
+    issues: function (r) { return state(r).k === "issue"; },
     manual: function (r) { return !!r.hold || r.planned > 0; },
-    event: function (r) { return r.next_event && new Date(r.next_event.start) - Date.now() < DAY; },
     pin: function (r) { return r.pin_enabled; },
     nopin: function (r) { return !r.pin_enabled; },
-    viewonly: function (r) { return !!r.view_only; },
-    issues: function (r) { return (r.issues || []).length > 0; }
+    viewonly: function (r) { return !!r.view_only; }
   };
+  function floorOf(r) { return r.subtitle || "Fără etaj"; }
   function matches(r, words) {
     if (!TESTS[FILTER](r)) return false;
+    if (FLOOR && floorOf(r) !== FLOOR) return false;
     var h = haystack(r);
     return words.every(function (w) { return h.indexOf(w) !== -1; });
   }
-  // ``force``: id of a room whose row must be redrawn even while in use (it was just saved or reset).
+
+  function rowHtml(r) {
+    var st = state(r), ev = r.next_event, t = aim(r);
+    var flags = (r.pin_enabled ? LOCK : "") + (r.view_only ? EYE : "");
+    var evText = ev ? time(ev.start) + " · " + ev.summary : "niciun eveniment";
+    var preText = ev && ev.precondition_start ? "preîncălzire de la " + when2(ev.precondition_start) : "";
+    return '<div class="rrow k-' + st.k + (r.id === SEL ? " sel" : "") + '" role="listitem" data-key="' + esc(r.id) + '">' +
+      '<button type="button" class="rbtn" data-open="' + esc(r.id) + '"' + (r.id === SEL ? ' aria-current="true"' : "") + ">" +
+      '<span class="ricon">' + ICON[st.k] + "</span>" +
+      '<span class="rmain"><b class="rname">' + esc(r.name) + '</b><span class="rstate">' + esc(st.text) + "</span>" +
+        '<span class="rev m-only">' + esc(evText) + "</span></span>" +
+      '<span class="rtemp"><span><b>' + (r.current == null ? "–" : num(r.current) + "°") + "</b>" +
+        (t != null ? ' <small>→ ' + num(t) + "°</small>" : "") + "</span>" +
+        '<span class="bar d-only"><i style="width:' + bar(r) + '%"></i></span></span>' +
+      '<span class="rnext d-only"><span>' + esc(evText) + "</span><small>" + esc(preText) + "</small></span>" +
+      '<span class="rflags">' + flags + "</span>" + CHEV + "</button></div>";
+  }
+
+  // ``force``: id of a room whose row (and panel) must be redrawn even while in use (it was just saved or reset).
   function renderRooms(force) {
     var words = fold($("#q").value).split(/\s+/).filter(Boolean);
     var shown = ROOMS.filter(function (r) { return matches(r, words); });
-    Live.list($("#rooms tbody"), shown.map(row).join("") ||
-      '<tr class="nomatch"><td colspan="7">Nicio cameră nu se potrivește. <button type="button" class="small" id="clear">Șterge căutarea</button></td></tr>', force);
+    if (wide() && (!SEL || !roomById(SEL)) && shown.length) SEL = shown[0].id;
+    if (SEL && !roomById(SEL)) SEL = null;
+    // rows grouped by floor, in the order the floors first appear
+    var groups = [], byFloor = {};
+    shown.forEach(function (r) {
+      var f = floorOf(r);
+      if (!byFloor[f]) { byFloor[f] = { name: f, rooms: [], boilers: [] }; groups.push(byFloor[f]); }
+      byFloor[f].rooms.push(r);
+      if (r.boiler_name && byFloor[f].boilers.indexOf(r.boiler_name) === -1) byFloor[f].boilers.push(r.boiler_name);
+    });
+    var markup = groups.map(function (g) {
+      return '<div class="rgroup" data-key="g:' + esc(g.name) + '"><b>' + esc(g.name) + "</b>" +
+        (g.boilers.length ? "<span>centrala " + esc(g.boilers.join(", ")) + "</span>" : "") + "</div>" + g.rooms.map(rowHtml).join("");
+    }).join("");
+    Live.list($("#rooms"), markup ||
+      '<div class="nomatch" data-key="none">Nicio cameră nu se potrivește. <button type="button" class="small" id="clear">Șterge filtrele</button></div>', force);
     var ps = $("#print-shown");
     ps.hidden = !shown.length || shown.length === ROOMS.length;
     ps.textContent = "Printează afișate (" + shown.length + ")";
     ps.href = "print?auto=1&rooms=" + encodeURIComponent(shown.map(function (r) { return r.id; }).join(","));
     $("#count").textContent = shown.length === ROOMS.length ? ROOMS.length + " camere" : shown.length + " din " + ROOMS.length + " camere";
-    document.querySelectorAll("#chips button").forEach(function (b) {
+    document.querySelectorAll("#tiles button, #chips button").forEach(function (b) {
       var f = b.getAttribute("data-f");
       b.classList.toggle("on", f === FILTER);
+      b.setAttribute("aria-pressed", f === FILTER ? "true" : "false");
       var n = ROOMS.filter(TESTS[f]).length;
-      Live.html(b, esc(b.getAttribute("data-label") || b.textContent) + (f === "all" ? "" : "<b>" + n + "</b>"));
+      if (b.parentNode.id === "tiles") b.querySelector("b").textContent = n;
+      else Live.html(b, esc(b.getAttribute("data-label")) + "<b>" + n + "</b>");
     });
-    var ids = {};
-    shown.forEach(function (r) { ids[r.id] = 1; });
-    document.querySelectorAll("#audit tbody tr[data-room]").forEach(function (tr) {
-      tr.hidden = (words.length || FILTER !== "all") && !ids[tr.getAttribute("data-room")];
-    });
+    var floors = [];
+    ROOMS.forEach(function (r) { if (floors.indexOf(floorOf(r)) === -1) floors.push(floorOf(r)); });
+    if (FLOOR && floors.indexOf(FLOOR) === -1) FLOOR = "";
+    Live.html($("#floors"), floors.length < 2 ? "" : [""].concat(floors).map(function (f) {
+      return '<button type="button" data-floor="' + esc(f) + '" aria-pressed="' + (f === FLOOR) + '"' + (f === FLOOR ? ' class="on"' : "") + ">" + esc(f || "Toate etajele") + "</button>";
+    }).join(""));
+    renderPanel(force != null && force === SEL);
   }
   document.querySelectorAll("#chips button").forEach(function (b) { b.setAttribute("data-label", b.textContent); });
-  $("#q").addEventListener("input", function () {
-    try { sessionStorage.setItem("rcp-admin-q", this.value); } catch (e) { /* ignore */ }
-    renderRooms();
-  });
+  $("#q").addEventListener("input", function () { remember("rcp-admin-q", this.value); renderRooms(); });
   $("#q").addEventListener("keydown", function (ev) { if (ev.key === "Escape") { this.value = ""; this.dispatchEvent(new Event("input")); } });
-  $("#chips").addEventListener("click", function (ev) {
+  $("#filters").addEventListener("click", function (ev) {
     var b = ev.target.closest("button[data-f]");
-    if (!b) return;
-    FILTER = b.getAttribute("data-f");
-    try { sessionStorage.setItem("rcp-admin-filter", FILTER); } catch (e) { /* ignore */ }
-    renderRooms();
+    if (b) {
+      var f = b.getAttribute("data-f");
+      FILTER = FILTER === f && f !== "all" ? "all" : f;  // a second click on a filter clears it
+      remember("rcp-admin-filter", FILTER);
+      return renderRooms();
+    }
+    var fl = ev.target.closest("button[data-floor]");
+    if (fl) { FLOOR = fl.getAttribute("data-floor"); remember("rcp-admin-floor", FLOOR); renderRooms(); }
   });
 
-  // ------------------------------------------------------------ thermostat control
-  var PENDING = {}, TIMERS = {}, OPEN = {};
+  // ------------------------------------------------------------ room panel (desktop: beside the list; phone: full screen)
+  var PUSHED = false;
+  function openRoom(id) {
+    SEL = id;
+    remember("rcp-admin-room", id);
+    renderRooms();
+    var panel = $("#room-panel");
+    if (!wide()) {
+      document.body.classList.add("room-open");
+      if (!PUSHED) { history.pushState({ rcpRoom: id }, ""); PUSHED = true; }
+      panel.scrollTop = 0;
+      var back = panel.querySelector("[data-close]");
+      if (back) back.focus({ preventScroll: true });
+    }
+  }
+  function closeRoom(fromHistory) {
+    var id = SEL;
+    document.body.classList.remove("room-open");
+    if (!wide()) { SEL = null; remember("rcp-admin-room", null); }
+    if (PUSHED && !fromHistory) { PUSHED = false; history.back(); }
+    PUSHED = false;
+    renderRooms();
+    var row = id && document.querySelector('#rooms [data-open="' + (window.CSS && CSS.escape ? CSS.escape(id) : id) + '"]');
+    if (row) row.focus({ preventScroll: false });
+  }
+  window.addEventListener("popstate", function () { if (document.body.classList.contains("room-open")) closeRoom(true); });
+
+  var TABS = [["heat", "Încălzire"], ["program", "Program"], ["access", "Acces oaspeți"]];
+  function renderPanel(force) {
+    var panel = $("#room-panel"), r = SEL && roomById(SEL);
+    if (!r) {
+      Live.list(panel, '<div class="p-empty" data-key="empty">Alege o cameră din listă ca să vezi și să schimbi setările ei.</div>');
+      return;
+    }
+    var st = state(r), t = aim(r), ev = r.next_event;
+    var head = '<div class="p-head" data-key="head:' + esc(r.id) + '">' +
+      '<button type="button" class="p-back" data-close aria-label="Înapoi la camere"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 6-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2"/></svg></button>' +
+      '<div class="p-title"><h2>' + esc(r.name) + "</h2><div>" + esc([r.subtitle, r.boiler_name ? "centrala " + r.boiler_name : ""].filter(Boolean).join(" · ")) + "</div></div></div>";
+    var sentence = st.text;
+    if (st.k === "pre" && ev) sentence = "Preîncălzirea pentru „" + ev.summary + "” (" + time(ev.start) + ") pornește " + when2(ev.precondition_start) + ".";
+    else if (st.k === "idle" && ev) sentence = st.text + ". Următorul eveniment: " + ev.summary + ", " + time(ev.start) + ".";
+    var issues = roomIssues(r).map(function (i) { return '<span class="issue">' + esc(issueText(i)) + "</span>"; }).join(" ");
+    var hero = '<div class="p-hero k-' + st.k + '" data-key="hero:' + esc(r.id) + '">' +
+      '<div class="p-temps"><div><span class="plbl">În cameră</span><b class="p-cur">' + (r.current == null ? "–" : num(r.current) + "°") + "</b></div>" +
+        (t != null ? '<div class="p-aim"><span class="plbl">Ținta acum</span><b>' + num(t) + "°</b></div>" : "") + "</div>" +
+      '<div class="bar"><i style="width:' + bar(r) + '%"></i></div>' +
+      '<div class="p-state"><span class="ricon">' + ICON[st.k] + "</span><span>" + esc(sentence) + "</span></div>" +
+      thermoLine(r) + (issues ? '<div class="p-issues">' + issues + "</div>" : "") + "</div>";
+    var tabs = '<div class="p-tabs" role="tablist" data-key="tabs:' + esc(TAB) + '">' + TABS.map(function (x) {
+      return '<button type="button" role="tab" data-tab="' + x[0] + '" aria-selected="' + (x[0] === TAB) + '"' + (x[0] === TAB ? ' class="on"' : "") + ">" + x[1] + "</button>";
+    }).join("") + "</div>";
+    var body = TAB === "program" ? programTab(r) : TAB === "access" ? accessTab(r) : heatTab(r);
+    body = '<div class="p-body" role="tabpanel" data-key="body:' + esc(r.id) + ":" + TAB + '">' + body + "</div>";
+    Live.list(panel, head + hero + tabs + body, force ? ["head:" + r.id, "hero:" + r.id, "body:" + r.id + ":" + TAB] : null);
+  }
+  // Live state of the thermostat, read-only.
   var ACTION = { idle: "inactiv", heating: "încălzește", cooling: "răcește", off: "oprit", drying: "dezumidifică", fan: "ventilează", preheating: "preîncălzește" };
   var MODE_LABEL = { off: "Oprit", heat: "Încălzire", cool: "Răcire", auto: "Automat", heat_cool: "Încălzire / răcire", dry: "Uscare", fan_only: "Ventilație" };
-  var FLAME = '<svg width="13" height="13" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2c2 4 6 6 6 11a6 6 0 0 1-12 0c0-3 2-5 3-7 1 2 2 3 3 3 0-3-1-5 0-7z" fill="currentColor"/></svg>';
-  function isHeating(r) { return !!(r.available && r.hvac_mode !== "off" && r.heating_on); }
   function rangeText(r) {
-    var t = "Interval " + num(r.set_min) + "–" + num(r.set_max) + " °C";
+    var t = "interval " + num(r.set_min) + "–" + num(r.set_max) + " °C";
     var lim = [];
     if (r.entity_min != null && r.entity_min > r.min_temp) lim.push("minimul termostatului " + num(r.entity_min));
     if (r.entity_max != null && r.entity_max < r.max_temp) lim.push("maximul termostatului " + num(r.entity_max));
     return t + (lim.length ? " (limitat de " + lim.join(", ") + ")" : "");
   }
-  // Live state of the thermostat, read-only.
-  function nowCell(r) {
-    var html = '<div class="mlbl">Termostatul acum</div><div class="mono muted ent">' + esc(r.climate || "fără termostat") + "</div>";
-    if (!r.climate) return html;
-    if (!r.available) return html + '<div class="live-state off">Indisponibil</div>';
-    var mode = MODE_LABEL[r.hvac_mode] || r.hvac_mode || "–";
-    var preset = r.preset_mode && r.preset_mode !== "none" ? presetLabel(r.preset_mode) : "";
-    html += '<div class="live-state' + (r.hvac_mode === "off" ? " off" : "") + '"><b>' + esc(mode) + "</b>" +
-      (preset ? ' <span class="pill">' + esc(preset) + "</span>" : "") +
-      (r.hvac_mode !== "off" && r.target != null ? " · țintă <b>" + num(r.target) + " °C</b>" : "") + "</div>";
-    var heating = isHeating(r);
-    html += '<div class="live-cur">Camera <b>' + num(r.current) + " °C</b>" +
-      (heating ? ' · <span class="heat-badge">' + FLAME + "Încălzește</span>" : (r.hvac_action ? ' · <span class="act">' + esc(ACTION[r.hvac_action] || r.hvac_action) + "</span>" : "")) + "</div>";
-    if (r.hold) html += '<div class="hold">' + (r.hold.kind === "planned" ? "Perioadă planificată" : "Încălzire manuală de la oaspeți") + " până la " + hm(r.hold.end) + "</div>";
-    if (r.planned) html += '<div class="muted">' + r.planned + " planificate</div>";
-    html += '<div class="muted small">' + esc(rangeText(r)) + "</div>";
-    return html;
+  function thermoLine(r) {
+    if (!r.climate) return '<div class="p-thermo">Fără termostat propriu' + (r.circuit ? " · încălzită de circuitul <span class=\"mono\">" + esc(r.circuit) + "</span>" : "") + "</div>";
+    if (!r.available) return '<div class="p-thermo"><span class="mono">' + esc(r.climate) + "</span> · indisponibil</div>";
+    var parts = [MODE_LABEL[r.hvac_mode] || r.hvac_mode || "–"];
+    if (r.preset_mode && r.preset_mode !== "none") parts.push("preset " + presetLabel(r.preset_mode));
+    if (r.hvac_mode !== "off" && r.target != null) parts.push("țintă " + num(r.target) + " °C");
+    if (r.hvac_action) parts.push(ACTION[r.hvac_action] || r.hvac_action);
+    return '<div class="p-thermo">Termostatul: <b>' + esc(parts.join(" · ")) + '</b><br><span class="mono">' + esc(r.climate) + "</span> · " + esc(rangeText(r)) +
+      (r.planned ? " · " + r.planned + " perioade planificate" : "") + "</div>";
+  }
+
+  // ------------------------------------------------------------ tab: heating
+  var PENDING = {}, TIMERS = {};
+  function heatTab(r) {
+    return '<section class="psec">' + climateBlock(r) + "</section>" + '<section class="psec">' + maintainBlock(r) + "</section>" +
+      '<p class="p-foot">Centrala, circuitul și senzorul camerei se aleg în <a href="#plant">Instalație → Camere</a>.</p>';
   }
   // The room's saved settings: what the controls change, applied now and restored after events/timers.
-  function climateCell(r) {
-    var head = '<div class="mlbl">Setările camerei</div>';
-    if (!r.climate || !r.available) return head + '<div class="muted">Termostat indisponibil</div>' + maintainBlock(r);
+  function climateBlock(r) {
+    var head = '<h3 class="plbl">Temperatura camerei</h3>';
+    if (!r.climate || !r.available) return head + '<p class="after">' + (r.climate ? "Termostat indisponibil." : "Camera nu are termostat propriu; temperatura o ține circuitul centralei.") + "</p>";
     var d = r.default || {};
     var saved = !!d.hvac_mode;
     var temp = PENDING[r.id] != null ? PENDING[r.id] : (d.temperature != null ? d.temperature : r.target);
     var mode = d.hvac_mode || r.hvac_mode;
     var preset = saved ? (d.preset_mode || "none") : (r.preset_mode || "none");
     var stepper = '<div class="stepper' + (PENDING[r.id] != null ? " pending" : "") + '">' +
-      '<button type="button" class="small" data-temp="' + esc(r.id) + '" data-dir="-1"' + (temp != null && temp <= r.set_min ? " disabled" : "") + ' aria-label="Mai puțin">−</button>' +
+      '<button type="button" data-temp="' + esc(r.id) + '" data-dir="-1"' + (temp != null && temp <= r.set_min ? " disabled" : "") + ' aria-label="Mai puțin">−</button>' +
       "<b>" + num(temp) + " °C</b>" +
-      '<button type="button" class="small" data-temp="' + esc(r.id) + '" data-dir="1"' + (temp != null && temp >= r.set_max ? " disabled" : "") + ' aria-label="Mai mult">+</button></div>';
+      '<button type="button" data-temp="' + esc(r.id) + '" data-dir="1"' + (temp != null && temp >= r.set_max ? " disabled" : "") + ' aria-label="Mai mult">+</button></div>';
     var modes = (r.hvac_modes || []).map(function (m) {
       return '<option value="' + esc(m) + '"' + (m === mode ? " selected" : "") + ">" + esc(MODE_LABEL[m] || m) + "</option>";
     }).join("");
-    var sel = modes ? '<select class="mode" data-mode="' + esc(r.id) + '" aria-label="Mod">' + modes + "</select>" : "";
+    var sel = modes ? '<label class="fld">Mod<select class="mode" data-mode="' + esc(r.id) + '">' + modes + "</select></label>" : "";
     var presets = r.preset_modes || [];
     if (presets.length) {
       var opts = presets.slice();
       if (opts.indexOf(preset) === -1) opts.unshift(preset);
-      sel += '<select class="mode preset" data-preset="' + esc(r.id) + '" aria-label="Preset">' + opts.map(function (p) {
+      sel += '<label class="fld">Preset<select class="mode preset" data-preset="' + esc(r.id) + '">' + opts.map(function (p) {
         return '<option value="' + esc(p) + '"' + (p === preset ? " selected" : "") + ">" + esc(presetLabel(p)) + "</option>";
-      }).join("") + "</select>";
+      }).join("") + "</select></label>";
     }
     var ecoEnd = r.manual_end === "eco" && presets.indexOf(r.eco_preset) !== -1;
     var note = saved ? "Salvat. Revine după evenimentele din calendar" + (ecoEnd ? "; încălzirea manuală a oaspeților se încheie pe Eco." : " și după timere.") :
-      'Nesalvat încă: arată valorile de acum. După evenimente: ' + (r.fallback === "setback" ? "coboară la " + num(r.setback_temp) + " °C" : "oprit") + ".";
+      "Nesalvat încă: arată valorile de acum. După evenimente: " + (r.fallback === "setback" ? "coboară la " + num(r.setback_temp) + " °C" : "oprit") + ".";
     var differs = saved && (d.hvac_mode !== r.hvac_mode || (d.preset_mode && d.preset_mode !== (r.preset_mode || "none")) ||
       (!d.preset_mode && d.hvac_mode !== "off" && d.temperature != null && r.target != null && Math.abs(d.temperature - r.target) > 0.01));
     if (differs) note += ' <span class="diff">Termostatul are acum alte valori' + (r.hold ? " (încălzire de la oaspeți)" : "") + ".</span>";
-    return head + '<div class="tctl">' + stepper + sel + "</div>" + '<div class="after">' + note + "</div>" + maintainBlock(r);
+    return head + stepper + (sel ? '<div class="fields">' + sel + "</div>" : "") + '<p class="after">' + note + "</p>";
+  }
+  function stepTemp(id, dir) {
+    var r = roomById(id);
+    if (!r) return;
+    var st = r.step || 0.5, base = PENDING[id] != null ? PENDING[id] : (r.target != null ? r.target : 21);
+    var v = Math.round((base + dir * st) / st) * st;
+    PENDING[id] = Math.min(r.set_max, Math.max(r.set_min, Math.round(v * 100) / 100));
+    renderRooms(id);
+    clearTimeout(TIMERS[id]);
+    TIMERS[id] = setTimeout(function () {
+      var value = PENDING[id];
+      sendRoom(id, "temperature", { temperature: value }).then(function (row) {
+        if (PENDING[id] === value) delete PENDING[id];
+        replaceRoom(row);
+        flash(row.name + ": ținta e acum " + num(value) + " °C");
+      }).catch(function (e) {
+        delete PENDING[id];
+        renderRooms(id);
+        flash(r.name + ": " + e.message);
+      });
+    }, 700);
   }
   // Temperature the heating controller keeps in the room when it has no event (per room, add-on setting).
   var MPEND = {}, MTIMERS = {};
@@ -146,12 +327,12 @@ var LOG_Q = "";
     var v = pending ? MPEND[r.id] : r.maintain_temp;
     var note = !r.circuit ? "Camera nu e legată de un circuit (Instalație), deci valoarea nu are efect până o legi."
       : v == null ? "Între întâlniri: doar antiîngheț." : "Când nu are întâlnire, circuitul ține camera la cel puțin " + num(v) + " °C.";
-    return '<div class="maint"><div class="mlbl">Între întâlniri</div><div class="tctl"><div class="stepper' + (pending ? " pending" : "") + '">' +
-      '<button type="button" class="small" data-maint="' + esc(r.id) + '" data-dir="-1"' + (v == null || v <= 5 ? " disabled" : "") + ' aria-label="Mai puțin">−</button>' +
+    return '<h3 class="plbl">Între întâlniri</h3><div class="stepper' + (pending ? " pending" : "") + '">' +
+      '<button type="button" data-maint="' + esc(r.id) + '" data-dir="-1"' + (v == null || v <= 5 ? " disabled" : "") + ' aria-label="Mai puțin">−</button>' +
       "<b>" + (v == null ? "oprit" : num(v) + " °C") + "</b>" +
-      '<button type="button" class="small" data-maint="' + esc(r.id) + '" data-dir="1"' + (v != null && v >= 25 ? " disabled" : "") + ' aria-label="Mai mult">+</button></div>' +
-      (v != null ? '<button type="button" class="small" data-maint-off="' + esc(r.id) + '">Fără</button>' : "") +
-      '</div><div class="after">' + note + "</div></div>";
+      '<button type="button" data-maint="' + esc(r.id) + '" data-dir="1"' + (v != null && v >= 25 ? " disabled" : "") + ' aria-label="Mai mult">+</button></div>' +
+      (v != null ? '<button type="button" class="wide-btn" data-maint-off="' + esc(r.id) + '">Doar antiîngheț</button>' : "") +
+      '<p class="after">' + note + "</p>";
   }
   function saveMaintain(id, value) {
     var r = roomById(id);
@@ -176,7 +357,54 @@ var LOG_Q = "";
     MTIMERS[id] = setTimeout(function () { saveMaintain(id, MPEND[id]); }, 700);
   }
 
+  // ------------------------------------------------------------ tab: program
+  function programTab(r) {
+    var evs = (r.events || []).map(function (e) {
+      var d = new Date(e.start);
+      return '<li class="ev"><span class="ev-day"><small>' + esc(d.toLocaleDateString("ro-RO", { weekday: "short", day: "numeric", timeZone: TZ })) + "</small><b>" + hm(e.start) + "</b></span>" +
+        '<span class="ev-txt"><b>' + esc(e.summary || "(fără titlu)") + "</b><small>până la " + hm(e.end) + " · ținta " + num(e.target) + " °C" +
+        (e.precondition_start ? " · preîncălzire de la <b>" + when2(e.precondition_start) + "</b>" : "") + "</small></span></li>";
+    }).join("");
+    return '<section class="psec"><h3 class="plbl">Următoarele evenimente</h3>' +
+      (evs ? '<ul class="evs">' + evs + "</ul>" : '<p class="after">' + (r.calendar ? "Niciun eveniment cu oră în calendar." : "Camera nu are calendar.") + "</p>") +
+      '<p class="after">Calendar: <span class="mono">' + esc(r.calendar || "–") + "</span></p></section>" +
+      '<section class="psec"><h3 class="plbl">Preîncălzire</h3>' + leadBlock(r) + "</section>";
+  }
+  // Pre-heat lead before each calendar event, set per room here (events don't carry one).
+  function leadBlock(r) {
+    var src = r.lead_source === "room" ? "setată doar pentru această cameră" : r.lead_source === "estimated" ? "ora estimată din istoricul centralei (Instalație)"
+      : "valoarea comună pentru toate camerele";
+    return '<div class="lead"><label>Pornește cu <input type="number" class="lead-in" min="0" max="600" step="5" inputmode="numeric" data-lead="' +
+      esc(r.id) + '" value="' + esc(r.lead_minutes) + '" aria-label="Preîncălzire în minute"> min înainte de evenimente</label>' +
+      (r.lead_source === "room" ? ' <button type="button" class="small" data-lead-reset="' + esc(r.id) + '">Resetează</button>' : "") +
+      '</div><p class="after">Folosește ' + esc(src) + ".</p>";
+  }
+
+  // ------------------------------------------------------------ tab: guest access
   var CODE_KIND = { random: "aleator", readable: "ușor de citit", custom: "personalizat" };
+  function accessTab(r) {
+    var code = r.url.split("/").pop();
+    return '<section class="psec p-qr"><a href="print?auto=1&room=' + encodeURIComponent(r.id) + '" target="_blank" rel="noopener" aria-label="Printează codul QR">' +
+        '<img class="qr" alt="Cod QR" src="qr/' + encodeURIComponent(r.id) + ".svg?g=" + r.generation + "&c=" + encodeURIComponent(code) + '"></a>' +
+      '<div class="p-qr-txt"><span class="url">' + esc(r.url) + "</span>" +
+        '<span class="after">Cod ' + esc(CODE_KIND[r.code_kind] || CODE_KIND.random) + " · " + r.open_pages + (r.open_pages === 1 ? " pagină deschisă" : " pagini deschise") + " acum</span>" +
+        (r.code_kind !== "random" && !r.pin_enabled ? '<span class="issue">Link ușor de ghicit: setează un PIN</span>' : "") +
+        '<div class="btns"><a class="button small" href="print?auto=1&room=' + encodeURIComponent(r.id) + '" target="_blank" rel="noopener">Printează</a>' +
+        '<button type="button" class="small" data-code="' + esc(r.id) + '" data-current="' + esc(r.code_kind !== "random" ? code : "") + '">Cod personalizat</button>' +
+        (r.readable_codes && r.code_kind !== "readable" ? '<button type="button" class="small" data-readable="' + esc(r.id) + '">Cod ușor de citit</button>' : "") +
+        '<button type="button" class="small" data-rotate="' + esc(r.id) + '">Cod aleator nou</button></div></div></section>' +
+      '<section class="psec plist">' +
+        '<div class="pline"><div><b>PIN</b><small>' + (r.pin_enabled ? "Activ: oaspeții îl introduc o dată pe telefon" : "Inactiv: oricine are codul QR poate schimba temperatura") + "</small></div>" +
+          '<div class="btns"><button type="button" class="small" data-pin="' + esc(r.id) + '">' + (r.pin_enabled ? "Schimbă" : "Setează PIN") + "</button>" +
+          (r.pin_enabled ? '<button type="button" class="small" data-nopin="' + esc(r.id) + '">Șterge</button>' : "") + "</div></div>" +
+        '<label class="pline"><div><b>Doar vizualizare</b><small>Oaspeții văd temperatura, dar nu pot modifica nimic.</small></div>' +
+          '<span class="switch"><input type="checkbox" data-vo="' + esc(r.id) + '"' + (r.view_only ? " checked" : "") + "><span></span></span></label>" +
+        '<div class="pline"><div><b>Text la printare</b><small>' + (esc(r.print_caption) || "(niciunul)") + (r.own_caption ? " · doar această cameră" : "") + "</small></div>" +
+          '<button type="button" class="small" data-caption="' + esc(r.id) + '">Modifică</button></div>' +
+      '</section><p class="p-foot mono">' + esc(r.id) + "</p>";
+  }
+
+  // ------------------------------------------------------------ saving
   var PRESET_LABEL = { none: "Fără preset", away: "Eco", eco: "Eco", comfort: "Confort", home: "Confort", sleep: "Somn",
     boost: "Boost", activity: "Activitate", Winter: "Iarnă", Summer: "Vară", OFF: "Oprit" };
   function presetLabel(p) { return PRESET_LABEL[p] || (p.charAt(0).toUpperCase() + p.slice(1).replace(/_/g, " ")); }
@@ -201,27 +429,6 @@ var LOG_Q = "";
         return b;
       });
     });
-  }
-  function stepTemp(id, dir) {
-    var r = roomById(id);
-    if (!r) return;
-    var st = r.step || 0.5, base = PENDING[id] != null ? PENDING[id] : (r.target != null ? r.target : 21);
-    var v = Math.round((base + dir * st) / st) * st;
-    PENDING[id] = Math.min(r.set_max, Math.max(r.set_min, Math.round(v * 100) / 100));
-    renderRooms();
-    clearTimeout(TIMERS[id]);
-    TIMERS[id] = setTimeout(function () {
-      var value = PENDING[id];
-      sendRoom(id, "temperature", { temperature: value }).then(function (row) {
-        if (PENDING[id] === value) delete PENDING[id];
-        replaceRoom(row);
-        flash(row.name + ": ținta e acum " + num(value) + " °C");
-      }).catch(function (e) {
-        delete PENDING[id];
-        renderRooms(id);
-        flash(r.name + ": " + e.message);
-      });
-    }, 700);
   }
   document.addEventListener("change", function (ev) {
     var li = ev.target.closest("input[data-lead]");
@@ -272,73 +479,30 @@ var LOG_Q = "";
     });
   });
 
-  // Pre-heat lead before each calendar event, set per room here (events don't carry one).
-  function leadCell(r) {
-    var src = r.lead_source === "room" ? "doar această cameră" : r.lead_source === "estimated" ? "ora estimată pentru următorul eveniment"
-      : "toate camerele";
-    return '<div class="lead"><label>Pornește cu <input type="number" class="lead-in" min="0" max="600" step="5" inputmode="numeric" data-lead="' +
-      esc(r.id) + '" value="' + esc(r.lead_minutes) + '" aria-label="Preîncălzire în minute"> min înainte de evenimente</label>' +
-      (r.lead_source === "room" ? ' <button type="button" class="small" data-lead-reset="' + esc(r.id) + '">Resetează</button>' : "") +
-      '</div><div class="muted small mono">' + esc(src) + "</div>";
-  }
-
+  // ------------------------------------------------------------ recent changes
   var ISSUES = { missing_calendar: "fără calendar", missing_climate: "fără termostat", climate_not_found: "termostat inexistent",
     ambiguous_climate: "mai multe termostate", invalid_limits: "limite de temperatură greșite" };
   function issueText(i) {
     var k = String(i).split(":")[0], rest = String(i).slice(k.length);
     return (ISSUES[k] || k.replace(/_/g, " ")) + rest;
   }
-  function row(r) {
-    var issues = (r.issues || []).map(function (i) { return '<span class="issue">' + esc(issueText(i)) + "</span>"; }).join(" ");
-    var ev = r.next_event;
-    var open = OPEN[r.id];
-    var cls = (open ? "open " : "") + (isHeating(r) ? "heating" : "");
-    return "<tr data-id=\"" + esc(r.id) + "\" data-key=\"" + esc(r.id) + "\"" + (cls.trim() ? ' class="' + cls.trim() + '"' : "") + ">" +
-      "<td class=\"c-room\"><div class=\"rhead\"><div><b class=\"rname\">" + esc(r.name) + (isHeating(r) ? ' <span class="flame" title="Încălzește">' + FLAME + "</span>" : "") + "</b><div class=\"muted\">" + esc(r.subtitle) +
-        '<span class="m-only"> · ' + (r.pin_enabled ? "cu PIN" : "fără PIN") + "</span>" + (r.view_only ? ' <span class="vo-tag">🔒 Doar vizualizare</span>' : "") + "</div><div class=\"mono muted d-only\">" + esc(r.id) + "</div></div>" +
-        '<button type="button" class="more m-only" data-more="' + esc(r.id) + '" aria-expanded="' + (open ? "true" : "false") + '">' + (open ? "Mai puțin ▴" : "Detalii ▾") + "</button></div>" +
-        (issues ? "<div>" + issues + "</div>" : "") + "</td>" +
-      "<td class=\"c-now\">" + nowCell(r) + "</td>" +
-      "<td class=\"c-temp\">" + climateCell(r) + "</td>" +
-      "<td class=\"c-x\"><div class=\"mlbl\">Calendar și preîncălzire</div><div class=\"mono\">" + esc(r.calendar || "–") + "</div>" + leadCell(r) + "</td>" +
-      "<td class=\"c-x\"><div class=\"mlbl\">Următorul eveniment</div>" + (ev ? esc(ev.summary) + "<div class=\"muted\">" + time(ev.start) + "</div><div class=\"muted\">preîncălzire de la " + time(ev.precondition_start) + "</div>" : "<span class=\"muted\">niciunul</span>") + "</td>" +
-      "<td class=\"c-x c-qr\"><div class=\"mlbl\">Cod QR</div><a href=\"print?auto=1&room=" + encodeURIComponent(r.id) + "\" target=\"_blank\" rel=\"noopener\"><img class=\"qr\" alt=\"QR\" src=\"qr/" + encodeURIComponent(r.id) + ".svg?g=" + r.generation + "&c=" + encodeURIComponent(r.url.split("/").pop()) + "\"></a>" +
-      '<div class="caption">Text la printare: <b>' + (esc(r.print_caption) || '<span class="muted">(niciunul)</span>') + "</b>" +
-        (r.own_caption ? ' <span class="muted">(doar această cameră)</span>' : "") +
-        ' <button type="button" class="small" data-caption="' + esc(r.id) + '">Modifică</button></div>' +
-      "<div class=\"url\">" + esc(r.url) + " <b>(" + esc(CODE_KIND[r.code_kind] || CODE_KIND.random) + ")</b></div>" +
-        (r.code_kind !== "random" && !r.pin_enabled ? '<div class="issue">Link ușor de ghicit: setează un PIN</div>' : "") + "<div class=\"muted\">" + r.open_pages + " deschise acum</div></td>" +
-      "<td class=\"c-x\"><div class=\"mlbl\">PIN și cod</div><div>" + (r.pin_enabled ? "<b>Activ</b>" : "<span class=\"muted\">Inactiv</span>") + "</div>" +
-      '<div class="vo"><label class="switch"><input type="checkbox" data-vo="' + esc(r.id) + '"' + (r.view_only ? " checked" : "") + '><span></span></label> Doar vizualizare <span class="muted">(oaspeții văd, dar nu pot modifica)</span></div>' +
-      "<div class=\"btns\"><button class=\"small\" data-pin=\"" + esc(r.id) + "\">" + (r.pin_enabled ? "Schimbă PIN-ul" : "Setează PIN") + "</button>" +
-      (r.pin_enabled ? "<button class=\"small\" data-nopin=\"" + esc(r.id) + "\">Șterge PIN-ul</button>" : "") +
-      "<button class=\"small\" data-code=\"" + esc(r.id) + "\" data-current=\"" + esc(r.code_kind !== "random" ? r.url.split("/").pop() : "") + "\">Cod personalizat</button>" +
-      (r.readable_codes && r.code_kind !== "readable" ? "<button class=\"small\" data-readable=\"" + esc(r.id) + "\">Cod ușor de citit</button>" : "") +
-      "<button class=\"small\" data-rotate=\"" + esc(r.id) + "\">Cod aleator nou</button></div></td></tr>";
-  }
-
-  function load() {
-    return fetch("api/status").then(function (r) { return r.json(); }).then(function (s) {
-      TZ = s.time_zone || undefined;
-      Live.html($("#status"), '<span class="dot ' + (s.ha_connected ? "on" : "") + '"></span>' +
-        (s.ha_connected ? "Conectat la Home Assistant" : "Neconectat la Home Assistant") +
-        " · URL public <code>" + esc(s.public_url) + "</code> · etichetă <code>" + esc(s.room_label) + "</code> · " + esc(s.time_zone));
-      $("#label").textContent = s.room_label;
-      return loadRest();
-    }).catch(loadRest);
-  }
-
-  // Log filtering and toggle
-  var LOG_Q = "";
+  var LOG_Q = "", LOG_ACTION = "all";
   function renderAudit() {
     var words = fold(LOG_Q).split(/\s+/).filter(Boolean);
     var shown = LOGS.filter(function (a) {
-      var h = fold([a.room, a.action, a.client].join(" "));
+      if (LOG_ACTION !== "all" && a.action !== LOG_ACTION) return false;
+      var h = fold([a.room, roomById(a.room) ? roomById(a.room).name : "", a.action, a.client, changeText(a)].join(" "));
       return words.every(function (w) { return h.indexOf(w) !== -1; });
     });
-    Live.list($("#audit tbody"), shown.map(auditRow).join("") || '<tr><td colspan="4" class="muted">Nicio modificare încă.</td></tr>');
-    renderRooms();
+    Live.list($("#audit tbody"), shown.map(auditRow).join("") || '<tr data-key="none"><td colspan="4" class="muted">Nicio modificare' + (LOGS.length ? " nu se potrivește." : " încă.") + "</td></tr>");
+    $("#log-count").textContent = shown.length === LOGS.length ? LOGS.length + " modificări" : shown.length + " din " + LOGS.length;
   }
+  function auditRow(a) {
+    return "<tr data-key=\"" + esc(a.ts + "|" + a.room + "|" + a.action) + "\" data-room=\"" + esc(a.room) + "\"><td class=\"a-time\">" + when(a.ts) +
+      "</td><td class=\"a-room\">" + esc(roomById(a.room) ? roomById(a.room).name : a.room) + "</td><td class=\"a-change\">" + changeText(a) + "</td><td class=\"mono a-client\">" + esc(a.client) + "</td></tr>";
+  }
+  $("#logq").addEventListener("input", function () { LOG_Q = this.value; renderAudit(); });
+  $("#log-action-filter").addEventListener("change", function () { LOG_ACTION = this.value; renderAudit(); });
 
   var REASON = {
     event_end: "sfârșit de eveniment", event_removed: "eveniment șters", timer: "timer", stopped: "oprit", preheat: "preîncălzire",
@@ -391,20 +555,17 @@ var LOG_Q = "";
   }
   function modeName(m) { return m === "active" ? "Activ" : m === "shadow" ? "Simulare" : m; }
 
-  $("#audit-toggle").addEventListener("click", function () {
-    var audit = $("#audit");
-    var filter = $("#log-filter");
-    var wasHidden = audit.hidden;
-    audit.hidden = !wasHidden;
-    filter.hidden = !wasHidden;
-    this.textContent = wasHidden ? "Ascunde" : "Arată";
-  });
-
-  $("#logq").addEventListener("input", function () {
-    LOG_Q = this.value;
-    renderAudit();
-  });
-
+  // ------------------------------------------------------------ loading
+  function load() {
+    return fetch("api/status").then(function (r) { return r.json(); }).then(function (s) {
+      TZ = s.time_zone || undefined;
+      Live.html($("#status"), '<span class="dot ' + (s.ha_connected ? "on" : "") + '"></span>' +
+        (s.ha_connected ? "Conectat la Home Assistant" : "Neconectat la Home Assistant") +
+        '<span class="d-only"> · URL public <code>' + esc(s.public_url) + "</code> · etichetă <code>" + esc(s.room_label) + "</code> · " + esc(s.time_zone) + "</span>");
+      $("#label").textContent = s.room_label;
+      return loadRest();
+    }).catch(loadRest);
+  }
   function loadRest() {
     return Promise.all([
       fetch("api/rooms").then(function (r) { return r.json(); }).then(function (rooms) {
@@ -412,19 +573,14 @@ var LOG_Q = "";
         if (!TESTS[FILTER]) FILTER = "all";
         renderRooms();
         $("#empty").hidden = rooms.length > 0;
-        $("#rooms").hidden = rooms.length === 0;
+        $(".rooms-wrap").hidden = rooms.length === 0;
         $("#filters").hidden = rooms.length === 0;
       }),
-      fetch("api/audit?limit=50").then(function (r) { return r.json(); }).then(function (rows) {
+      fetch("api/audit?limit=200").then(function (r) { return r.json(); }).then(function (rows) {
         LOGS = rows;
-        Live.list($("#audit tbody"), rows.map(auditRow).join("") || '<tr><td colspan="4" class="muted">Nicio modificare încă.</td></tr>');
-        renderRooms();
+        renderAudit();
       })
     ]);
-  }
-  function auditRow(a) {
-    return "<tr data-key=\"" + esc(a.ts + "|" + a.room + "|" + a.action) + "\" data-room=\"" + esc(a.room) + "\"><td class=\"a-time\">" + when(a.ts) +
-      "</td><td class=\"a-room\">" + esc(a.room) + "</td><td class=\"a-change\">" + changeText(a) + "</td><td class=\"mono a-client\">" + esc(a.client) + "</td></tr>";
   }
 
   // In-page dialog. Browser prompt()/confirm() are blocked inside the HA Ingress
@@ -479,8 +635,14 @@ var LOG_Q = "";
   function validPin(v) { return /^\d{4,8}$/.test(v) ? null : "PIN-ul trebuie să aibă între 4 și 8 cifre."; }
 
   document.addEventListener("click", function (ev) {
-    var mb = ev.target.closest("button[data-more]");
-    if (mb) { var mid = mb.getAttribute("data-more"); OPEN[mid] = !OPEN[mid]; return renderRooms(); }
+    var ob = ev.target.closest("button[data-open]");
+    if (ob) return openRoom(ob.getAttribute("data-open"));
+    if (ev.target.closest("[data-close]")) return closeRoom(false);
+    var tab = ev.target.closest("button[data-tab]");
+    if (tab) { TAB = tab.getAttribute("data-tab"); remember("rcp-admin-tab", TAB); return renderPanel(); }
+    var menu = $("#all-menu");
+    if (menu.open && !menu.contains(ev.target)) menu.open = false;
+    if (ev.target.closest(".menu-pop button")) menu.open = false;
     var lrb = ev.target.closest("button[data-lead-reset]");
     if (lrb) {
       var lrid = lrb.getAttribute("data-lead-reset");
@@ -497,8 +659,8 @@ var LOG_Q = "";
     var tb = ev.target.closest("button[data-temp]");
     if (tb) return stepTemp(tb.getAttribute("data-temp"), parseInt(tb.getAttribute("data-dir"), 10));
     if (ev.target.id === "clear") {
-      $("#q").value = ""; FILTER = "all";
-      try { sessionStorage.removeItem("rcp-admin-q"); sessionStorage.removeItem("rcp-admin-filter"); } catch (e) { /* ignore */ }
+      $("#q").value = ""; FILTER = "all"; FLOOR = "";
+      ["rcp-admin-q", "rcp-admin-filter", "rcp-admin-floor"].forEach(function (k) { remember(k, null); });
       return renderRooms();
     }
     var p = ev.target.closest("[data-pin]");
@@ -563,6 +725,9 @@ var LOG_Q = "";
       onOk: function () { return postJson("api/rooms/" + encodeURIComponent(id) + "/rotate", {}); }
     });
   });
+  document.addEventListener("keydown", function (ev) {
+    if (ev.key === "Escape" && document.body.classList.contains("room-open") && $("#dlg").hidden) closeRoom(false);
+  });
   $("#lead-all").addEventListener("click", function () {
     var cur = ROOMS.length ? ROOMS[0].default_lead_minutes : 120;
     dialog({
@@ -608,19 +773,13 @@ var LOG_Q = "";
     var btn = this;
     fetch("api/reload", { method: "POST" }).then(function () { btn.disabled = false; load(); });
   });
-  load();
-  // Heights of the sticky header and search bar, so the table head sticks right below them.
-  function measureSticky() {
-    var root = document.documentElement.style;
-    root.setProperty("--top-h", document.querySelector(".top").offsetHeight + "px");
-    root.setProperty("--filters-h", ($("#filters").hidden ? 0 : $("#filters").offsetHeight) + "px");
-  }
+  // Height of the sticky header, so the room panel sticks right below it.
+  function measureSticky() { document.documentElement.style.setProperty("--top-h", document.querySelector(".top").offsetHeight + "px"); }
   window.addEventListener("resize", measureSticky);
-  if (window.ResizeObserver) {
-    var ro = new ResizeObserver(measureSticky);
-    ro.observe(document.querySelector(".top"));
-    ro.observe($("#filters"));
-  }
+  if (window.ResizeObserver) new ResizeObserver(measureSticky).observe(document.querySelector(".top"));
   measureSticky();
-  Live.every(10000, load, function () { return !$("#view-rooms").hidden; });
+  load();
+  window.addEventListener("hashchange", function () { if (!$("#view-rooms").hidden || !$("#view-changes").hidden) load(); });
+  window.matchMedia("(min-width: 901px)").addEventListener("change", function () { document.body.classList.remove("room-open"); renderRooms(); });
+  Live.every(10000, load, function () { return !$("#view-rooms").hidden || !$("#view-changes").hidden; });
 })();
