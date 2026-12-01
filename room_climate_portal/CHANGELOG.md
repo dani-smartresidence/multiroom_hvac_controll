@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.21.1
+- În administrare, presetul `away` al termostatelor se afișează **Eco** (în loc de „Plecat”), iar `home` se afișează
+  **Confort** (în loc de „Acasă”).
+
 ## 0.21.0
 - **Fiecare cameră e legată implicit de centrala etajului ei**, deci centrala pornește când o cameră de pe etajul ei
   are eveniment (preîncălzirea fiecărei camere pornește la ora estimată pentru ea). Implicit: Parter → etajul
