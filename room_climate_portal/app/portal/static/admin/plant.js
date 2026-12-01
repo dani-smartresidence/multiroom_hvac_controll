@@ -328,7 +328,7 @@
     var local = new Date(t.getTime() - t.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
     return '<details class="test"><summary>Pornește un test (A, apoi B)</summary>' +
       '<label>Început <input type="datetime-local" data-test-start value="' + local + '"></label>' +
-      '<label>Încălzește până la +<input type="number" step="0.5" min="0.5" max="10" value="3" data-test-rise> °C</label>' +
+      '<label>Încălzește până la +<input type="number" step="0.1" min="0.5" max="10" value="3" data-test-rise> °C</label>' +
       '<label>sau cel mult <input type="number" step="0.5" min="0.5" max="12" value="4" data-test-max> h</label>' +
       '<label>apoi oprit <input type="number" step="1" min="0" max="24" value="8" data-test-cool> h</label>' +
       '<button type="button" class="small primary" data-test-run="' + esc(c.entity_id) + '">Programează</button></details>';
@@ -598,7 +598,7 @@
       field("Robinet", select(r, "valve", valves) + (r.valve ? '<small class="muted">' + (r.valve_open ? "deschis" : "închis") + "</small>" : "")) +
       field("Senzor de temperatură", select(r, "temperature", sensors)) +
       field("Încălzire", select(r, "category", cats)) +
-      field("Confort", '<span><input type="number" step="0.5" min="5" max="30" data-room="' + esc(r.room_id) + '" data-field="comfort" value="' +
+      field("Confort", '<span><input type="number" step="0.1" min="5" max="30" data-room="' + esc(r.room_id) + '" data-field="comfort" value="' +
         (r.comfort == null ? "" : r.comfort) + '" placeholder="' + num(PLANT.default_target) + '" aria-label="Confort ' + esc(r.name) + '"> °C</span>') +
       '<div class="mono muted lid">' + esc(r.room_id) + "</div></div></td></tr>";
   }

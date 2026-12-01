@@ -22,7 +22,7 @@ configuration:
     description: Cea mai mare temperatură pe care o pot seta oaspeții (°C). Se poate schimba pe cameră.
   temp_step:
     name: Pasul temperaturii
-    description: Cât schimbă butoanele + / - (°C).
+    description: Cât schimbă butoanele + / - de pe pagina camerei (°C), de exemplu 0.1. Administrarea folosește mereu 0,1.
   default_target_temp:
     name: Ținta implicită a evenimentelor
     description: Temperatura țintă a unui eveniment când descrierea lui nu are o linie „target:”.

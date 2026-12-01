@@ -48,6 +48,8 @@ def test_clamp():
     assert clamp_setpoint(room, 10, {}) == 18
     assert clamp_setpoint(room, 22.3, {}) == 22.5
     assert clamp_setpoint(room, 24, {"max_temp": 23}) == 23
+    assert clamp_setpoint(room, 22.34, {}, 0.1) == 22.3  # admin values keep their tenths
+    assert clamp_setpoint(Room(id="d", name="d"), 21.26, {}) == 21.3  # default step is 0.1
 
 
 def test_tokens(tmp_path):

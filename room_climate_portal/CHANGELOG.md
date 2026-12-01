@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.23.1
+- **Temperaturile se setează cu pasul 0,1 °C**: temperatura camerei și „Între întâlniri” din administrare, confortul
+  camerei (Instalație → Camere și senzori) și testul de învățare. Valorile salvate în administrare (de exemplu
+  16,3 °C) revin pe termostat așa, nu rotunjite la 0,5.
+- `temp_step` (butoanele − / + de pe pagina camerei) are acum implicit 0,1. O instalare existentă își păstrează
+  valoarea salvată: schimb-o în Configurare dacă vrei 0,1 și pentru oaspeți.
+- Antiîngheț-ul, temperatura de așteptare și celelalte setări din Configurare acceptau deja zecimale (de exemplu 10.5).
+
 ## 0.23.0
 - **Tab-ul Instalație, refăcut**, cu trei sub-tab-uri: **Centrale**, **Camere și senzori**, **Setări comune**.
 - **Centrale**: câte un card pe centrală cu ce face acum într-o frază și o culoare, Simulare / Activ, o bară cu

@@ -19,7 +19,7 @@ from .ha import HAClient, HAError
 from .pins import PinStore
 from .holds import DefaultsStore, HoldError, HoldStore, parse_hhmm
 from .model import Candidate, CircuitPlan, coast_minutes, fit_models, model_for, plan_circuits, setback_floor
-from .rooms import Room, _entity_area, clamp_setpoint, discover, load_overrides
+from .rooms import FINE_STEP, Room, _entity_area, clamp_setpoint, discover, load_overrides
 from .schedule import build_events, next_precondition
 from .sessions import SessionTracker, room_key
 from .tokens import TokenStore
@@ -451,7 +451,7 @@ class Portal:
         if value is None:
             self.room_settings.clear(room_id, "maintain_temp")
         else:
-            value = round(float(value) * 2) / 2
+            value = round(float(value), 1)
             if not MAINTAIN_MIN <= value <= MAINTAIN_MAX:
                 raise ValueError("bad maintain temperature")
             self.room_settings.update(room_id, maintain_temp=value)
@@ -1133,7 +1133,7 @@ class Portal:
             raise HAError("no_climate", "room has no thermostat")
         st = self.states.get(room.climate) or {}
         attrs = st.get("attributes") or {}
-        target = clamp_setpoint(room, value, attrs)
+        target = clamp_setpoint(room, value, attrs, FINE_STEP if admin else None)
         if not admin:
             self._check_rate(room_id, client)
         old = attrs.get("temperature")
@@ -1261,7 +1261,7 @@ class Portal:
                     await self.ha.call_service("climate", "set_preset_mode", {"preset_mode": "none"}, entity_id=room.climate)
                 data: dict = {"hvac_mode": mode}
                 if isinstance(temp, (int, float)):
-                    data["temperature"] = clamp_setpoint(room, temp, st.get("attributes") or {})
+                    data["temperature"] = clamp_setpoint(room, temp, st.get("attributes") or {}, FINE_STEP)
                     await self.ha.call_service("climate", "set_temperature", data, entity_id=room.climate)
                 else:
                     await self.ha.call_service("climate", "set_hvac_mode", data, entity_id=room.climate)
