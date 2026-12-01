@@ -82,17 +82,22 @@ def event_target(ev: dict, link: RoomLink) -> float:
 
 
 def room_need(link: RoomLink, temp: float | None, events: list[dict], now: datetime, *, is_open: bool,
-              hysteresis: float, frost_temp: float, coast_min: float = 0.0, floor: float | None = None) -> RoomNeed:
-    """What one room asks of its circuit right now (preheat is decided per circuit)."""
+              hysteresis: float, frost_temp: float, coast_min: float = 0.0, floor: float | None = None,
+              maintain: float | None = None) -> RoomNeed:
+    """What one room asks of its circuit right now (preheat is decided per circuit). ``maintain`` is the
+    temperature the admin wants kept between events in this room; the higher of it and ``floor`` wins."""
     if link.category == "none":
         return RoomNeed(link.room_id, False, "not_heated", temp)
     if temp is not None and (temp < frost_temp or (is_open and temp < frost_temp + 1.0)):
         return RoomNeed(link.room_id, True, "frost", temp, frost_temp)
     ev = running_event(events, now) if link.category == "event" else None
     if ev is None:
-        if floor is not None and temp is not None and (temp < floor or (is_open and temp < floor + hysteresis)):
-            return RoomNeed(link.room_id, True, "setback", temp, floor, floor=floor)
-        return RoomNeed(link.room_id, False, "idle", temp, floor=floor)
+        keep, why = floor, "setback"
+        if maintain is not None and (keep is None or maintain >= keep):
+            keep, why = maintain, "maintain"
+        if keep is not None and temp is not None and (temp < keep or (is_open and temp < keep + hysteresis)):
+            return RoomNeed(link.room_id, True, why, temp, keep, floor=keep)
+        return RoomNeed(link.room_id, False, "idle", temp, floor=keep)
     target = event_target(ev, link)
     if coast_min and now >= datetime.fromisoformat(ev["end"]) - timedelta(minutes=coast_min) and (temp is None or temp > target - 1.0):
         return RoomNeed(link.room_id, False, "coast", temp, target, coast_min=coast_min)
@@ -105,7 +110,7 @@ def room_need(link: RoomLink, temp: float | None, events: list[dict], now: datet
 def decide_circuit(circuit: str, boiler: str | None, needs: list[RoomNeed], estimate: dict | None, now_ts: int,
                    *, is_open: bool, hysteresis: float, preheat_temp: float | None) -> Decision:
     """Open for preheat, a running event or frost; closed otherwise."""
-    for reason in ("frost", "event", "event_no_sensor", "setback"):
+    for reason in ("frost", "event", "event_no_sensor", "setback", "maintain"):
         hit = [n for n in needs if n.heat and n.reason == reason]
         if hit:
             return Decision(circuit, boiler, True, reason, ", ".join(n.room for n in hit), needs)

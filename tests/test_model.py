@@ -166,3 +166,11 @@ def test_plan_uses_forecast_and_lists_rooms():
     cold = plan_circuits(plans, models, 5.0, NOW, lambda s, e: -5.0)[0]
     assert [e["room"] for e in mild["rooms"]] == ["a", "b"] and mild["estimate"]["room"] == "a"
     assert cold["estimate"]["outdoor"] == -5.0 and cold["estimate"]["lead_min"] > mild["estimate"]["lead_min"]
+
+
+def test_estimate_starts_from_the_maintained_temperature():
+    models = ({}, {"c1": RoomModel(dead_min=30, rate1=2.0, runs=4, source="circuit")}, {"a": 10.0})
+    plain = plan_circuits([CircuitPlan("c1", "b1", [cand("a", 24, 26, t_now=17.0)])], models, 0.0, NOW)[0]["estimate"]
+    kept = Candidate("a", "Event", NOW + 24 * H, NOW + 26 * H, 21.0, 17.0, 120, floor=17.0)
+    held = plan_circuits([CircuitPlan("c1", "b1", [kept])], models, 0.0, NOW)[0]["estimate"]
+    assert plain["t_at_start"] < 17.0 and held["t_at_start"] == 17.0 and held["lead_min"] < plain["lead_min"]

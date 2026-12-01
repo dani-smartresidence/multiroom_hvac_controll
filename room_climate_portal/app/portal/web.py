@@ -375,6 +375,8 @@ def build_admin_app(portal: Portal) -> web.Application:
             "hold": next((h for h in snap["holds"] if h["active"]), None),
             "planned": len([h for h in snap["holds"] if not h["active"]]),
             "default": portal.defaults.get(rid),
+            "maintain_temp": portal.maintain_temp(rid),
+            "circuit": (portal.topology.link(rid).circuit if portal.topology.link(rid) else None),
             "fallback": portal.options.hold_end_action,
             "manual_end": portal.options.manual_end,
             "eco_preset": portal.options.guest_preset_eco,
@@ -551,6 +553,17 @@ def build_admin_app(portal: Portal) -> web.Application:
             return int(f)
         except (TypeError, OverflowError):
             raise ValueError
+
+    @routes.post("/api/rooms/{room_id}/maintain")
+    async def admin_maintain(request):
+        rid = get_room(request)
+        data = await admin_body(request)
+        value = data.get("temperature")
+        try:
+            portal.set_maintain_temp(rid, None if value in (None, "") else float(value))
+        except (TypeError, ValueError):
+            return _json({"error": "Temperatura între întâlniri trebuie să fie între 5 și 25 °C"}, 400)
+        return _json(room_row(rid))
 
     @routes.post("/api/rooms/{room_id}/caption")
     async def admin_caption(request):

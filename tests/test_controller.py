@@ -128,3 +128,18 @@ def test_experiment_notes(tmp_path):
     assert store.experiment_note("c2", 1000, 5000) is None
     store.finish_experiment("c1", store.experiment("c1"), "done")
     assert store.experiment("c1") is None and store.experiment_note("c1", 1000, 5000) == "Test A"
+
+
+def test_room_need_maintain_between_meetings():
+    link = RoomLink("sala", circuit="climate.sala_plen1")
+    n = room_need(link, 16.5, [], NOW, is_open=False, hysteresis=0.3, frost_temp=10.0, maintain=17.0)
+    assert n.heat and n.reason == "maintain" and n.floor == 17.0
+    assert not room_need(link, 17.1, [], NOW, is_open=False, hysteresis=0.3, frost_temp=10.0, maintain=17.0).heat
+    assert room_need(link, 17.1, [], NOW, is_open=True, hysteresis=0.3, frost_temp=10.0, maintain=17.0).heat  # to 17.3
+    higher = room_need(link, 17.5, [event(14, 16)], NOW, is_open=False, hysteresis=0.3, frost_temp=10.0, floor=18.0, maintain=17.0)
+    assert higher.reason == "setback" and higher.floor == 18.0  # the higher of the two wins
+    during = room_need(link, 16.0, [event(10, 12, target=21.0)], NOW, is_open=False, hysteresis=0.3, frost_temp=10.0, maintain=17.0)
+    assert during.reason == "event"  # an event uses its own target
+    assert decide([n]).reason == "maintain" and decide([n]).open
+    none = room_need(RoomLink("x", category="none"), 5.0, [], NOW, is_open=False, hysteresis=0.3, frost_temp=10.0, maintain=17.0)
+    assert none.reason == "not_heated"

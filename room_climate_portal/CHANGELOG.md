@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.20.0
+- **Temperatura între întâlniri, pe cameră.** În Camere → Setările camerei, controlul nou **Între întâlniri** (− / +,
+  **Fără**) setează temperatura pe care circuitul o ține în cameră când nu are eveniment. Se aplică după antiîngheț,
+  iar dintre ea și minimul de așteptare câștigă valoarea mai mare. În timpul unui eveniment contează ținta
+  evenimentului. Estimările pornesc de la această temperatură, iar rulările de menținere nu sunt învățate ca viteză
+  de încălzire. Camerele fără circuit arată că valoarea nu are efect până sunt legate.
+- **Sclipirile din cloud-ul Ariston nu mai rup rulările.** După o comandă, integrarea arată câteva secunde starea veche
+  (01.12, 09:14: Winter, Summer 3 s mai târziu, Winter din nou). O schimbare se confirmă în jurnal doar după ce a
+  ținut 2 minute; o schimbare anulată mai repede e ignorată, iar rularea își păstrează ora de început.
+
 ## 0.19.0
 - **Instalație → Camere e o listă compactă**: fiecare cameră arată doar numele, ținta de confort și temperatura de
   acum. **Setări** deschide centrala, circuitul, robinetul, senzorul, tipul de încălzire și confortul.
