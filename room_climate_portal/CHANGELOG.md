@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.23.0
+- **Tab-ul Instalație, refăcut**, cu trei sub-tab-uri: **Centrale**, **Camere și senzori**, **Setări comune**.
+- **Centrale**: câte un card pe centrală cu ce face acum într-o frază și o culoare, Simulare / Activ, o bară cu
+  următoarele 24 h (preîncălzirea hașurat, evenimentele plin) și camerele ei cu temperatura. Fiecare centrală
+  apărea înainte în două secțiuni (Comanda încălzirii și Centrale); acum are un singur card.
+- **Detaliile unei centrale** (pe calculator sub carduri, pe telefon pe tot ecranul cu Înapoi și tab-urile
+  Acum / Camere / Comandă): graficul ultimelor 24 h (se desenează singur), ora estimată de pornire pentru
+  **fiecare** cameră cu eveniment (înainte doar prima), camerele și etajele ei, decizia, testul și automatizările preluate.
+- **Setări comune**: setările din configurație pe carduri, cu explicații, și alegerea timp fix / oră estimată
+  pentru paginile camerelor. Antiîngheț-ul peste 12 °C afișează un avertisment sus.
+
 ## 0.22.0
 - **Tab-ul Camere, refăcut**: o listă pe etaje în locul tabelului cu 7 coloane. Fiecare cameră arată ce face
   acum într-o frază și o culoare (încălzește, pornește la …, așteaptă, problemă, nu se încălzește),

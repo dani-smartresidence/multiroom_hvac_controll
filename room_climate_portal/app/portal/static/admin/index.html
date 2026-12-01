@@ -110,39 +110,44 @@
   </table>
 </main>
 <main id="view-plant" hidden>
-  <p class="sub">Ce circuit de la ce centrală încălzește fiecare cameră, cu robinetul și senzorul ei de temperatură. Valorile marcate <span class="guess">ghicit</span> sunt luate din zona (Area) camerei până alegi tu altceva.</p>
-  <h2>Comanda încălzirii</h2>
-  <p class="sub" id="ctl-sub"></p>
-  <div class="boilers" id="control"></div>
-  <h2>Ora estimată de pornire</h2>
-  <p class="sub" id="est-sub"></p>
-  <div class="scroll">
-    <table id="estimates">
-      <thead><tr><th>Circuit</th><th>Următorul eveniment</th><th>Pornire estimată</th><th>Cum e calculată</th><th>Camera acum → la pornire</th><th>Date</th><th>Preîncălzirea folosită acum</th></tr></thead>
-      <tbody></tbody>
-    </table>
-  </div>
-  <p class="empty" id="est-empty" hidden>Încă nu există nicio estimare: leagă camerele de circuite mai jos. Un circuit primește o estimare când una dintre camerele lui are un eveniment cu oră în calendar.</p>
-  <p class="sub" id="est-unlinked" hidden></p>
-  <h2>Centrale</h2>
-  <div class="boilers" id="boilers"></div>
-  <h2>Camere</h2>
-  <div class="filters link-filters" id="link-filters">
-    <input type="search" id="link-q" class="lq" placeholder="Caută cameră, centrală, circuit, senzor…" aria-label="Caută camere" autocomplete="off">
-    <div class="chips" id="link-chips" role="group" aria-label="Filtru camere">
-      <button type="button" data-lf="running">Circuit pornit</button>
-      <button type="button" data-lf="all">Toate</button>
-      <button type="button" data-lf="unlinked">Fără circuit</button>
-      <button type="button" data-lf="issues">Cu probleme</button>
+  <div class="ptop">
+    <div class="seg ptabs" id="plant-tabs" role="tablist" aria-label="Instalație">
+      <button type="button" role="tab" data-ptab="boilers">Centrale</button>
+      <button type="button" role="tab" data-ptab="rooms">Camere și senzori</button>
+      <button type="button" role="tab" data-ptab="settings">Setări comune</button>
     </div>
-    <span class="muted" id="link-count"></span>
+    <p class="sub" id="plant-sum"></p>
   </div>
-  <div class="scroll">
-    <table id="links">
-      <thead><tr><th>Cameră</th><th>Țintă</th><th>Acum</th><th aria-label="Setări"></th></tr></thead>
-      <tbody></tbody>
-    </table>
-  </div>
+  <div id="plant-alerts"></div>
+  <section id="ptab-boilers">
+    <div class="bgrid" id="control"></div>
+    <p class="sub" id="est-unlinked" hidden></p>
+    <section class="bdetail" id="boiler-detail" aria-label="Detaliile centralei"></section>
+  </section>
+  <section id="ptab-rooms" hidden>
+    <p class="sub">Ce centrală, circuit și senzor folosește fiecare cameră. Valorile marcate <span class="guess">ghicit</span> vin din etajul și zona (Area) camerei până alegi tu altceva.</p>
+    <div class="filters link-filters" id="link-filters">
+      <input type="search" id="link-q" class="lq" placeholder="Caută cameră, centrală, circuit, senzor…" aria-label="Caută camere" autocomplete="off">
+      <div class="chips" id="link-chips" role="group" aria-label="Filtru camere">
+        <button type="button" data-lf="running">Circuit pornit</button>
+        <button type="button" data-lf="all">Toate</button>
+        <button type="button" data-lf="unlinked">Fără circuit</button>
+        <button type="button" data-lf="issues">Cu probleme</button>
+      </div>
+      <span class="muted" id="link-count"></span>
+    </div>
+    <div class="scroll">
+      <table id="links">
+        <thead><tr><th>Cameră</th><th>Țintă</th><th>Acum</th><th aria-label="Setări"></th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+  </section>
+  <section id="ptab-settings" hidden>
+    <div class="sgrid" id="settings-grid"></div>
+    <div class="scard swide" id="lead-mode-card"></div>
+    <p class="sub">Valorile se schimbă din configurația add-on-ului: Setări → Add-on-uri → Room Climate Portal → Configurare.</p>
+  </section>
 </main>
 <main id="view-sessions" hidden>
   <p class="sub">De fiecare dată când un circuit pornește (încălzire) sau stă oprit cel puțin 2 h (răcire), fiecare cameră de pe el primește un rând. Din aceste rânduri învață modelul orele de pornire. Adaugă o notă ca să marchezi testele, de exemplu „Test A, un circuit”.</p>
