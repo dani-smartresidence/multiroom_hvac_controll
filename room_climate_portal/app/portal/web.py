@@ -693,6 +693,19 @@ def build_admin_app(portal: Portal) -> web.Application:
             limit = 100
         return _json(await asyncio.to_thread(portal.datalog.estimates, limit))
 
+    @routes.post("/api/plant/boilers/{boiler_id}")
+    async def plant_boiler(request):
+        data = await admin_body(request)
+        floors = data.get("floors")
+        known = {f["id"] for f in portal.floors}
+        if not isinstance(floors, list) or any(f not in known for f in floors):
+            return _json({"error": "Alege etaje din Home Assistant"}, 400)
+        try:
+            portal.update_boiler_floors(request.match_info["boiler_id"], floors)
+        except TopologyError:
+            raise web.HTTPNotFound()
+        return _json(portal.plant())
+
     @routes.get("/api/sessions")
     async def sessions(request):
         try:

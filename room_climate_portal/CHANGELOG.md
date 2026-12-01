@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.21.0
+- **Fiecare cameră e legată implicit de centrala etajului ei**, deci centrala pornește când o cameră de pe etajul ei
+  are eveniment (preîncălzirea fiecărei camere pornește la ora estimată pentru ea). Implicit: Parter → etajul
+  `parter`, Etaj 1 → `etaj1`, Demisol → `demisol`, iar Sala Plen încălzește camerele Sala Mare și P07 (care sunt
+  pe etajul Parter). Etajele apartamentelor nu au centrală.
+- **Etajele fiecărei centrale se aleg din interfață**: Instalație → Centrale → **Alege etajele**. Un etaj aparține
+  unei singure centrale. Alegerea făcută pe o cameră (Instalație → Camere → Setări) rămâne prioritară; dacă alegi
+  doar centrala, circuitul ghicit e al ei.
+- **Senzorul de temperatură se alege pentru orice cameră**, din Instalație → Camere → Setări → Senzor de
+  temperatură. Lista arată valoarea curentă a fiecărui senzor și include și termostatele camerelor (citirea lor).
+- **Ghicirea senzorului e mai sigură**: senzorii centralelor (tur, retur, consemn) și senzorul de exterior nu mai sunt
+  ghiciți ca temperatură a camerei (camera 101 avea în zonă senzorii centralei Etaj 1), un senzor care raportează o
+  valoare e preferat unuia mort, iar unul cu numele camerei e preferat (Sala Mare: `sensor.sala_mare_temperature`,
+  nu senzorul din cușca tobelor).
+
 ## 0.20.0
 - **Temperatura între întâlniri, pe cameră.** În Camere → Setările camerei, controlul nou **Între întâlniri** (− / +,
   **Fără**) setează temperatura pe care circuitul o ține în cameră când nu are eveniment. Se aplică după antiîngheț,

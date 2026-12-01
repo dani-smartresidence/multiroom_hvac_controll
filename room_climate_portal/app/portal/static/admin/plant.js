@@ -312,10 +312,40 @@
             "<small>" + esc(state) + " · preset " + esc(PRESET[c.preset_mode] || c.preset_mode || "–") + " · cerere de căldură " + num(c.heat_request, 0) +
             " · țintă " + num(c.target) + " °C</small>" +
             "<small>" + (c.rooms.length ? "Încălzește: " + c.rooms.map(function (id) { return esc(roomName(id)); }).join(", ") : "Nicio cameră legată încă") + "</small></div>";
-        }).join("") + "</section>";
+        }).join("") + floorsBlock(b) + "</section>";
     }).join("") || '<p class="empty">Nicio centrală. Adaugă-le în <code>/data/topology.json</code>.</p>');
 
     renderLinks(forceRoom);
+  }
+  // Which HA floors a boiler heats by default: every room on them is linked to its circuit unless the room's
+  // own setting says otherwise.
+  function floorsBlock(b) {
+    var floors = PLANT.floors || [];
+    var name = function (id) { var f = floors.filter(function (x) { return x.id === id; })[0]; return f ? f.name : id; };
+    var now = (b.floors || []).map(name).concat((b.rooms || []).map(roomName));
+    var boxes = floors.map(function (f) {
+      var other = PLANT.boilers.filter(function (o) { return o.id !== b.id && (o.floors || []).indexOf(f.id) !== -1; })[0];
+      return '<label class="auto"><input type="checkbox" data-floor="' + esc(f.id) + '"' + ((b.floors || []).indexOf(f.id) !== -1 ? " checked" : "") + "> " +
+        esc(f.name) + (other ? ' <span class="muted">(acum la ' + esc(other.name) + ")</span>" : "") + "</label>";
+    }).join("");
+    return '<div class="circ floors"><span></span><div><small>Încălzește implicit camerele de pe: <b>' + (now.length ? esc(now.join(", ")) : "niciun etaj") + "</b></small>" +
+      '<details><summary>Alege etajele</summary><div class="autos">' + (boxes || '<span class="muted">Nu există etaje în Home Assistant.</span>') + "</div>" +
+      '<button type="button" class="small primary" data-save-floors="' + esc(b.id) + '">Salvează</button></details></div></div>';
+  }
+  $("#boilers").addEventListener("click", function (ev) {
+    var btn = ev.target.closest("[data-save-floors]");
+    if (!btn) return;
+    var id = btn.getAttribute("data-save-floors"), card = btn.closest("section"), list = [];
+    card.querySelectorAll("input[data-floor]:checked").forEach(function (i) { list.push(i.getAttribute("data-floor")); });
+    post("api/plant/boilers/" + encodeURIComponent(id), { floors: list }).then(function (p) {
+      PLANT = p;
+      flash("Etajele centralei au fost salvate; camerele fără alegere proprie se leagă de circuitul ei");
+      renderPlant();
+    }).catch(function (e) { flash(e.message); });
+  });
+  function sensorLabel(e) {
+    var v = (PLANT.candidates.sensor_values || {})[e];
+    return e + (v == null ? " · fără valoare" : " · " + num(v) + " °C");
   }
   function opt(value, label, selected) {
     return '<option value="' + esc(value) + '"' + (selected ? " selected" : "") + ">" + esc(label) + "</option>";
@@ -402,7 +432,7 @@
     var valves = opt("", "Fără robinet", !r.valve) + PLANT.candidates.valves.map(function (e) { return opt(e, e, e === r.valve); }).join("");
     var sensorList = PLANT.candidates.sensors.slice();
     if (r.temperature && sensorList.indexOf(r.temperature) === -1) sensorList.unshift(r.temperature);
-    var sensors = opt("", "–", !r.temperature) + sensorList.map(function (e) { return opt(e, e, e === r.temperature); }).join("");
+    var sensors = opt("", "–", !r.temperature) + sensorList.map(function (e) { return opt(e, sensorLabel(e), e === r.temperature); }).join("");
     var cats = Object.keys(CATEGORY).map(function (k) { return opt(k, CATEGORY[k], k === r.category); }).join("");
     function field(label, html) { return '<label class="lfield"><span>' + label + "</span>" + html + "</label>"; }
     return '<tr data-key="' + esc(r.room_id) + ':settings" class="lset"><td colspan="4"><div class="lgrid">' +

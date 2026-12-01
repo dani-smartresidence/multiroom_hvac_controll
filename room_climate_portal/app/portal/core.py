@@ -23,7 +23,7 @@ from .rooms import Room, _entity_area, clamp_setpoint, discover, load_overrides
 from .schedule import build_events, next_precondition
 from .sessions import SessionTracker, room_key
 from .tokens import TokenStore
-from .topology import RENAMED_CIRCUITS, Topology, is_circuit_open, is_valve_open, room_temperature
+from .topology import DEFAULT_BOILERS, RENAMED_CIRCUITS, Boiler, Topology, is_circuit_open, is_valve_open, room_temperature
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -114,6 +114,8 @@ class Portal:
         self.control = ControlStore(paths.control)
         self.sessions.note_for = self.control.experiment_note
         self.decisions: dict[str, Decision] = {}
+        self.floors: list[dict] = []  # HA floors, for the boilers' floor choice
+        self._sensor_exclude: set[str] = set()
         self.room_leads: dict[str, int] = {}  # estimated lead (min) for each room's next event
         self.forecast: list[tuple[int, float]] = []  # hourly outdoor forecast (epoch s, °C)
         self._forecast_at = 0.0
@@ -181,7 +183,15 @@ class Portal:
             area = None if entry.get("disabled_by") else _entity_area(entry, dev_by_id)
             if area:
                 members[area].append(entry["entity_id"])
-        self.topology.refresh(self.rooms, members, self.states)
+        # A boiler's own sensors (flow, return, setpoint) sit in some rooms' Areas: never a room temperature.
+        circuits = set(self.topology.circuits) | {c for b in DEFAULT_BOILERS for c in b["circuits"]}
+        boiler_devices = {e.get("device_id") for e in entities if e["entity_id"] in circuits and e.get("device_id")}
+        exclude = {e["entity_id"] for e in entities if e.get("device_id") in boiler_devices}
+        if self.options.outdoor_sensor:
+            exclude.add(self.options.outdoor_sensor)
+        self._sensor_exclude = exclude
+        self.floors = [{"id": f["floor_id"], "name": f.get("name") or f["floor_id"]} for f in floors]
+        self.topology.refresh(self.rooms, members, self.states, frozenset(exclude))
         self._index_plant()
         self.ready = True
         _LOGGER.info("Discovered %d rooms", len(self.rooms))
@@ -750,7 +760,8 @@ class Portal:
                         "rooms": [l.room_id for l in self.topology.rooms_on_circuit(c)],
                     }
                 )
-            boilers.append({"id": b.id, "name": b.name, "circuits": circuits, "open": sum(c["open"] for c in circuits)})
+            boilers.append({"id": b.id, "name": b.name, "circuits": circuits, "open": sum(c["open"] for c in circuits),
+                            "floors": b.floors, "rooms": b.rooms})
         rooms = []
         for rid, room in self.rooms.items():
             link = self.topology.link(rid)
@@ -766,14 +777,32 @@ class Portal:
                     "issues": self.topology.issues(rid, self.states),
                 }
             )
+        exclude = self._sensor_exclude
+        circuits = set(self.topology.circuits)
+        sensors = {
+            e: _float(st.get("state")) for e, st in self.states.items()
+            if e.startswith("sensor.") and e not in exclude and (st.get("attributes") or {}).get("device_class") == "temperature"
+        }
+        # A room thermostat's own reading can be the room temperature too (not the boilers' circuits).
+        sensors.update({
+            e: _float((st.get("attributes") or {}).get("current_temperature")) for e, st in self.states.items()
+            if e.startswith("climate.") and e not in circuits and e not in exclude
+            and (st.get("attributes") or {}).get("current_temperature") not in (None, 0, 0.0)
+        })
         candidates = {
             "valves": sorted(e for e in self.states if e.startswith("switch.")),
-            "sensors": sorted(
-                e for e, st in self.states.items()
-                if e.startswith("sensor.") and (st.get("attributes") or {}).get("device_class") == "temperature"
-            ),
+            "sensors": sorted(sensors),
+            "sensor_values": sensors,
         }
-        return {"boilers": boilers, "rooms": rooms, "candidates": candidates, "default_target": self.options.default_target_temp}
+        return {"boilers": boilers, "rooms": rooms, "candidates": candidates, "floors": self.floors,
+                "default_target": self.options.default_target_temp}
+
+    def update_boiler_floors(self, boiler_id: str, floors: list[str], client: str = "admin"):
+        before = list((self.topology.boiler(boiler_id) or Boiler("", "")).floors)
+        b = self.topology.update_boiler(boiler_id, floors=floors)
+        self._index_plant()
+        self.audit.write(room=boiler_id, action="boiler_floors", client=client, old=before, new=b.floors)
+        return b
 
     # ---------------------------------------------------------------- schedules
     async def schedule_loop(self) -> None:

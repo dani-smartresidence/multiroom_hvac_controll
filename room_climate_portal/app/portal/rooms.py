@@ -33,6 +33,7 @@ class Room:
     lead_time: str | None = None
     humidity: str | None = None
     temperature: str | None = None  # room temperature sensor, used when the thermostat reports none
+    floor: str | None = None  # HA floor id of the room's Area
     min_temp: float = 16.0
     max_temp: float = 25.0
     step: float = 0.5
@@ -109,6 +110,7 @@ def discover(
             id=room_id,
             name=ov.get("name") or area.get("name") or room_id,
             subtitle=ov.get("subtitle") or floor_names.get(area.get("floor_id") or "", ""),
+            floor=area.get("floor_id"),
             min_temp=float(ov.get("min_temp", options.min_temp)),
             max_temp=float(ov.get("max_temp", options.max_temp)),
             step=float(ov.get("step", options.temp_step)),
