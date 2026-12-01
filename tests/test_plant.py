@@ -7,7 +7,7 @@ import pytest
 from portal.datalog import BUCKET_S, HEARTBEAT_S, DataLog
 from portal.rooms import Room
 from portal.sessions import GLITCH_S, SessionTracker, _n_open, analyze_cooling, analyze_heating, room_key
-from portal.topology import Topology, TopologyError, is_circuit_open
+from portal.topology import Topology, TopologyError, guess_temperature, is_circuit_open
 
 T0 = 1_800_000_000  # a fixed epoch second, so runs are reproducible
 
@@ -79,9 +79,9 @@ def test_guesses_from_area(tmp_path):
     p01 = topo.link("p01")
     assert p01.valve == "switch.p01_relay" and "valve" in p01.guessed
     assert topo.link("101_sala").boiler == "etaj_1"  # climate.etaj1 is in its Area
-    assert topo.link("101_sala").circuit is None
+    assert topo.link("101_sala").circuit == "climate.etaj1" and "circuit" in topo.link("101_sala").guessed
     assert topo.link("sala_mare").temperature == "sensor.sala_mare_temperature"
-    assert topo.issues("101_sala", {}) == ["no_circuit", "no_sensor"]
+    assert topo.issues("101_sala", {}) == ["no_sensor"]
 
 
 def test_update_room_links_and_resets(tmp_path):
@@ -90,9 +90,9 @@ def test_update_room_links_and_resets(tmp_path):
     assert link.boiler == "sala_plen" and link.circuit == "climate.sala_plen1" and link.comfort == 21.0
     assert "circuit" not in link.guessed
     assert [l.room_id for l in topo.rooms_on_circuit("climate.sala_plen1")] == ["sala_mare"]
-    # Another boiler: its old circuit no longer applies.
+    # Another boiler: its old circuit no longer applies, the new boiler's circuit is guessed.
     link = topo.update_room("sala_mare", {"boiler": "etaj_1"})
-    assert link.boiler == "etaj_1" and link.circuit is None
+    assert link.boiler == "etaj_1" and link.circuit == "climate.etaj1" and "circuit" in link.guessed
     # None goes back to the guess.
     link = topo.update_room("p01", {"valve": None})
     assert link.valve == "switch.p01_relay"
@@ -200,6 +200,7 @@ def test_n_open_weighted():
 def test_tracker_measures_a_heat_run(tmp_path):
     topo = make_topology(tmp_path, TWO_CIRCUITS)
     topo.update_room("sala_mare", {"circuit": "climate.sala_plen1", "comfort": 21})
+    topo.update_room("101_sala", {"circuit": "climate.etaj1"})
     log = DataLog(tmp_path / "h.db")
     tracker = SessionTracker(log, topo, default_target=20.0)
     tracker.observe("climate.sala_plen1", False, T0 - 60, 0)  # first sight: baseline only
@@ -226,6 +227,8 @@ def test_tracker_measures_a_heat_run(tmp_path):
 
 def test_tracker_cuts_long_runs_and_skips_short_ones(tmp_path):
     topo = make_topology(tmp_path, TWO_CIRCUITS)
+    for room in ("sala_mare", "101_sala"):
+        topo.update_room(room, {"category": "none"})
     log = DataLog(tmp_path / "h.db")
     tracker = SessionTracker(log, topo, default_target=20.0)
     tracker.observe("climate.sala_plen1", False, T0, 0)
@@ -276,3 +279,59 @@ def test_tracker_ignores_cloud_glitches(tmp_path):
     tracker.observe(c, True, T0 + 9000, 1)
     done = tracker.take_done(T0 + 9000 + GLITCH_S)
     assert [(r.kind, r.start) for r in done] == [("cool", T0 + 3600)] and tracker.runs[c].start == T0 + 9000
+
+
+def test_rooms_default_to_their_floors_boiler(tmp_path):
+    topo = Topology(tmp_path / "topology.json")
+    states = {"climate.sala_plen1": circuit(), "climate.parter1": circuit(), "climate.etaj1": circuit(), "climate.demisol1": circuit()}
+    rooms = {
+        "p07_auditoriu_sala_plen": Room("p07_auditoriu_sala_plen", "P07", floor="parter"),
+        "p01": Room("p01", "P01", floor="parter"),
+        "102_birou": Room("102_birou", "102", floor="etaj1"),
+        "d01": Room("d01", "D01", floor="demisol"),
+        "201_ap": Room("201_ap", "201", floor="apartamente"),
+    }
+    topo.refresh(rooms, {}, states)
+    got = {rid: (l.boiler, l.circuit) for rid, l in topo.links.items()}
+    assert got == {
+        "p07_auditoriu_sala_plen": ("sala_plen", "climate.sala_plen1"),  # named by the Sala Plen boiler
+        "p01": ("parter", "climate.parter1"),
+        "102_birou": ("etaj_1", "climate.etaj1"),
+        "d01": ("demisol", "climate.demisol1"),
+        "201_ap": (None, None),  # no boiler for the flats
+    }
+    # The admin moves the flats' floor to the Etaj 1 boiler; a floor belongs to one boiler only.
+    topo.update_boiler("etaj_1", floors=["etaj1", "apartamente"])
+    assert topo.link("201_ap").circuit == "climate.etaj1"
+    topo.update_boiler("parter", floors=["parter", "apartamente"])
+    assert topo.boiler("etaj_1").floors == ["etaj1"] and topo.link("201_ap").circuit == "climate.parter1"
+    # A room's own choice still wins over its floor.
+    topo.update_room("p01", {"circuit": "climate.etaj1"})
+    assert topo.link("p01").circuit == "climate.etaj1"
+    with pytest.raises(TopologyError):
+        topo.update_boiler("nope", floors=[])
+    again = Topology(tmp_path / "topology.json")
+    assert again.boiler("parter").floors == ["apartamente", "parter"]
+
+
+def test_old_topology_gets_the_default_floors(tmp_path):
+    (tmp_path / "topology.json").write_text(json.dumps({"boilers": [
+        {"id": "parter", "name": "Parter", "circuits": ["climate.parter1"]},
+        {"id": "sala_plen", "name": "Sala Plen", "circuits": ["climate.sala_plen1"]}], "rooms": {}}))
+    topo = Topology(tmp_path / "topology.json")
+    assert topo.boiler("parter").floors == ["parter"] and topo.boiler("sala_plen").rooms == ["sala_mare", "p07_auditoriu_sala_plen"]
+    assert "floors" in json.loads((tmp_path / "topology.json").read_text())["boilers"][0]
+
+
+def test_guess_temperature_skips_boiler_sensors_and_dead_ones():
+    def t(state):
+        return {"state": state, "attributes": {"device_class": "temperature"}}
+    states = {"sensor.etaj_1_ariston_ch_flow_temp": t("55"), "sensor.p07_sala_plen_temperature": t("unknown"),
+              "sensor.sala_mare_temperature_active": t("15.8"), "sensor.cusca_tobe_temperature": t("16.2"),
+              "sensor.sala_mare_temperature": t("15.9")}
+    assert guess_temperature("101_sala", None, ["sensor.etaj_1_ariston_ch_flow_temp"], states,
+                             {"sensor.etaj_1_ariston_ch_flow_temp"}) is None
+    assert guess_temperature("p07_auditoriu_sala_plen", "sensor.p07_sala_plen_temperature",
+                             ["sensor.p07_sala_plen_temperature", "sensor.sala_mare_temperature_active"], states, set()) == "sensor.sala_mare_temperature_active"
+    assert guess_temperature("sala_mare", "sensor.cusca_tobe_temperature",
+                             ["sensor.cusca_tobe_temperature", "sensor.sala_mare_temperature"], states, set()) == "sensor.sala_mare_temperature"

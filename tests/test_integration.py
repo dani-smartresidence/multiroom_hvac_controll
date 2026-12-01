@@ -812,3 +812,22 @@ async def test_maintain_temperature_between_meetings(env):
     assert (await r.json())["maintain_temp"] is None
     await portal.log_tick()
     assert portal.decisions["climate.sala_plen1"].reason == "idle"
+
+
+async def test_boiler_floors_from_the_admin_page(env):
+    fake, portal, _, admin = env
+    p = await (await admin.get("/api/plant")).json()
+    assert {f["id"] for f in p["floors"]} == {"etaj_1", "etaj_2"}
+    assert "sensor.camera_101_temperature" in p["candidates"]["sensors"]
+    assert p["candidates"]["sensor_values"]["sensor.camera_101_temperature"] == 17.0
+    assert "climate.camera_204" in p["candidates"]["sensors"]  # a room thermostat's own reading
+    assert "climate.sala_plen1" not in p["candidates"]["sensors"]  # never a boiler circuit
+    r = await admin.post("/api/plant/boilers/parter", json={"floors": ["etaj_1"]})
+    p = await r.json()
+    links = {x["room_id"]: x for x in p["rooms"]}
+    assert links["camera_101"]["circuit"] == "climate.parter1" and "circuit" in links["camera_101"]["guessed"]
+    assert links["camera_102"]["circuit"] == "climate.parter1" and links["camera_204"]["circuit"] is None
+    assert next(b for b in p["boilers"] if b["id"] == "parter")["floors"] == ["etaj_1"]
+    assert (await admin.post("/api/plant/boilers/parter", json={"floors": ["mars"]})).status == 400
+    assert (await admin.post("/api/plant/boilers/nope", json={"floors": []})).status == 404
+    assert portal.audit.tail(1)[0]["action"] == "boiler_floors"

@@ -18,11 +18,14 @@ OPEN_PRESETS = ("Winter",)
 
 # The Vox Domini plant: only the first circuit of each boiler is used. Only circuits that exist in HA
 # are kept, so other sites start empty and fill /data/topology.json by hand.
+# Each boiler heats the rooms on its HA floors, plus the rooms named here (Sala Mare and P07 are on the Parter
+# floor but have their own boiler). A room's own choice on the admin page always wins.
 DEFAULT_BOILERS = [
-    {"id": "sala_plen", "name": "Sala Plen", "circuits": ["climate.sala_plen1"]},
-    {"id": "parter", "name": "Parter", "circuits": ["climate.parter1"]},
-    {"id": "etaj_1", "name": "Etaj 1", "circuits": ["climate.etaj1"]},
-    {"id": "demisol", "name": "Demisol", "circuits": ["climate.demisol1"]},
+    {"id": "sala_plen", "name": "Sala Plen", "circuits": ["climate.sala_plen1"], "floors": [],
+     "rooms": ["sala_mare", "p07_auditoriu_sala_plen"]},
+    {"id": "parter", "name": "Parter", "circuits": ["climate.parter1"], "floors": ["parter"], "rooms": []},
+    {"id": "etaj_1", "name": "Etaj 1", "circuits": ["climate.etaj1"], "floors": ["etaj1"], "rooms": []},
+    {"id": "demisol", "name": "Demisol", "circuits": ["climate.demisol1"], "floors": ["demisol"], "rooms": []},
 ]
 # Entity ids before the boilers' first circuits were renamed in HA (0.14.0).
 RENAMED_CIRCUITS = {
@@ -51,6 +54,8 @@ class Boiler:
     id: str
     name: str
     circuits: list[str] = field(default_factory=list)
+    floors: list[str] = field(default_factory=list)  # HA floor ids whose rooms this boiler heats by default
+    rooms: list[str] = field(default_factory=list)  # rooms it heats by default whatever their floor
 
 
 @dataclass
@@ -99,7 +104,11 @@ class Topology:
         if path.exists():
             try:
                 raw = json.loads(path.read_text(encoding="utf-8"))
-                self.boilers = [Boiler(b["id"], b.get("name") or b["id"], list(b.get("circuits") or [])) for b in raw.get("boilers") or []]
+                self.boilers = [
+                    Boiler(b["id"], b.get("name") or b["id"], list(b.get("circuits") or []),
+                           list(b["floors"]) if "floors" in b else None, list(b["rooms"]) if "rooms" in b else None)
+                    for b in raw.get("boilers") or []
+                ]
                 self._saved_rooms = {str(k): dict(v) for k, v in (raw.get("rooms") or {}).items()}
                 self._seeded = True
             except (ValueError, KeyError, TypeError):
@@ -107,11 +116,18 @@ class Topology:
             if self._migrate():
                 self._save()
         self.links: dict[str, RoomLink] = {}
-        self._last: tuple = ({}, {}, {})
+        self._last: tuple = ({}, {}, {}, frozenset())
 
     def _migrate(self) -> bool:
         """Old seeds kept three circuits per boiler under the old entity ids: keep the first, renamed."""
         changed = False
+        defaults = {d["id"]: d for d in DEFAULT_BOILERS}
+        for b in self.boilers:  # saved before boilers had floors (0.20 and older)
+            if b.floors is None or b.rooms is None:
+                d = defaults.get(b.id, {})
+                b.floors = list(d.get("floors", [])) if b.floors is None else b.floors
+                b.rooms = list(d.get("rooms", [])) if b.rooms is None else b.rooms
+                changed = True
         for b in self.boilers:
             if b.circuits in OLD_SEEDS:
                 b.circuits = b.circuits[:1]
@@ -137,7 +153,7 @@ class Topology:
         for b in DEFAULT_BOILERS:
             circuits = [c for c in b["circuits"] if c in states]
             if circuits:
-                self.boilers.append(Boiler(b["id"], b["name"], circuits))
+                self.boilers.append(Boiler(b["id"], b["name"], circuits, list(b["floors"]), list(b["rooms"])))
         self._seeded = True
         if self.boilers:
             self._save()
@@ -157,26 +173,55 @@ class Topology:
         return [c for c in (b.circuits if b else []) if is_circuit_open(states.get(c))]
 
     # -------------------------------------------------------------------- rooms
-    def refresh(self, rooms: dict, members: dict[str, list[str]], states: dict[str, dict]) -> None:
-        """Rebuild every room's link: the admin's values, else guesses from the room's Area."""
-        self._last = (rooms, members, states)
+    def refresh(self, rooms: dict, members: dict[str, list[str]], states: dict[str, dict], exclude: set | frozenset = frozenset()) -> None:
+        """Rebuild every room's link: the admin's values, else guesses. ``exclude``: entities that are never a
+        room's temperature (the boilers' own sensors, the outdoor sensor)."""
+        self._last = (rooms, members, states, exclude)
         self.seed_boilers(states)
         links = {}
         for rid, room in rooms.items():
             area = members.get(rid, [])
+            boiler = self._default_boiler(rid, getattr(room, "floor", None), area)
             guess = {
                 "valve": next((e for e in sorted(area) if e.startswith("switch.") and e.endswith("_relay")), None),
-                "temperature": room.temperature,
-                "boiler": next((b.id for b in self.boilers if any(c in area for c in b.circuits)), None),
-                "circuit": None,
+                "temperature": guess_temperature(rid, room.temperature, area, states, exclude),
+                "boiler": boiler.id if boiler else None,
+                "circuit": boiler.circuits[0] if boiler and boiler.circuits else None,
                 "category": "event",
                 "comfort": None,
             }
             saved = self._saved_rooms.get(rid, {})
             values = {f: saved[f] if f in saved else guess[f] for f in LINK_FIELDS}
+            chosen = self.boiler(values["boiler"])
+            if "circuit" not in saved and chosen and values["circuit"] not in chosen.circuits:
+                values["circuit"] = chosen.circuits[0] if chosen.circuits else None  # follow the boiler picked
             guessed = [f for f in LINK_FIELDS if f not in saved and guess[f] is not None]
             links[rid] = RoomLink(rid, guessed=guessed, **values)
         self.links = links
+
+    def _default_boiler(self, room_id: str, floor: str | None, area: list[str]) -> Boiler | None:
+        """The boiler naming the room, else one whose circuit sits in the room's Area, else its floor's."""
+        return (next((b for b in self.boilers if room_id in b.rooms), None)
+                or next((b for b in self.boilers if any(c in area for c in b.circuits)), None)
+                or next((b for b in self.boilers if floor and floor in b.floors), None))
+
+    def update_boiler(self, boiler_id: str, floors: list[str] | None = None, rooms: list[str] | None = None) -> Boiler:
+        b = self.boiler(boiler_id)
+        if b is None:
+            raise TopologyError("unknown_boiler")
+        for value in (floors, rooms):
+            if value is not None and not (isinstance(value, list) and all(isinstance(x, str) and x for x in value)):
+                raise TopologyError("bad_list")
+        if floors is not None:
+            b.floors = sorted(set(floors))
+            for other in self.boilers:  # a floor belongs to one boiler
+                if other is not b:
+                    other.floors = [f for f in other.floors if f not in b.floors]
+        if rooms is not None:
+            b.rooms = sorted(set(rooms))
+        self._save()
+        self.refresh(*self._last)
+        return b
 
     def link(self, room_id: str) -> RoomLink | None:
         return self.links.get(room_id)
@@ -254,6 +299,21 @@ class Topology:
         data = {"boilers": [asdict(b) for b in self.boilers], "rooms": self._saved_rooms}
         tmp.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
         tmp.replace(self._path)
+
+
+def guess_temperature(room_id: str, discovered: str | None, area: list[str], states: dict[str, dict],
+                      exclude: set | frozenset) -> str | None:
+    """The Area's temperature sensor most likely to be the room's: one that reports a value, then one whose id
+    shares a word with the room's, never a boiler's own sensor (flow, return) or the outdoor sensor."""
+    words = [w for w in room_id.split("_") if len(w) >= 3 and not w.isdigit()]
+    found = [e for e in area if e.startswith("sensor.") and e not in exclude
+             and (states.get(e) or {}).get("attributes", {}).get("device_class") == "temperature"]
+    if discovered and discovered not in exclude and discovered not in found:
+        found.append(discovered)
+    if not found:
+        return None
+    alive = lambda e: _num((states.get(e) or {}).get("state")) is not None  # noqa: E731
+    return min(found, key=lambda e: (not alive(e), not any(w in e for w in words), e))
 
 
 def room_temperature(link: RoomLink | None, states: dict[str, dict]) -> float | None:
