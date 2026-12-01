@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.22.0
+- **Tab-ul Camere, refăcut**: o listă pe etaje în locul tabelului cu 7 coloane. Fiecare cameră arată ce face
+  acum într-o frază și o culoare (încălzește, pornește la …, așteaptă, problemă, nu se încălzește),
+  temperatura → ținta de acum și următorul eveniment cu ora de preîncălzire. Patru căsuțe de sus numără și
+  filtrează camerele; se poate alege etajul.
+- **O cameră se deschide la clic**, pe calculator lângă listă, pe telefon pe tot ecranul (cu Înapoi), cu
+  trei tab-uri: **Încălzire** (temperatura, modul, presetul, între întâlniri), **Program** (următoarele 5
+  evenimente cu ora de preîncălzire, minutele de preîncălzire) și **Acces oaspeți** (cod QR, coduri, PIN,
+  doar vizualizare, text la printare).
+- Acțiunile pentru toate camerele sunt într-un singur meniu, **Pentru toate camerele**. Jurnalul modificărilor
+  are tab-ul lui, **Modificări**, cu filtrul după acțiune care acum funcționează și numele camerelor în loc de ID.
+- Pe telefon, tab-urile Camere / Instalație / Jurnal / Modificări sunt în bara de jos.
+- `GET /api/rooms` întoarce în plus `events` (următoarele 5 evenimente cu oră), `circuit_on`, `category` și
+  `boiler_name`.
+
 ## 0.21.1
 - În administrare, presetul `away` al termostatelor se afișează **Eco** (în loc de „Plecat”), iar `home` se afișează
   **Confort** (în loc de „Acasă”).

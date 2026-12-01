@@ -18,7 +18,7 @@ from .holds import HoldError
 from .ha import HAError
 from .pins import PIN_RE, PinLocked
 from .tokens import CodeError
-from .topology import TopologyError
+from .topology import TopologyError, is_circuit_open
 
 _LOGGER = logging.getLogger(__name__)
 STATIC = Path(__file__).parent / "static"
@@ -341,6 +341,9 @@ def build_admin_app(portal: Portal) -> web.Application:
     def room_row(rid: str) -> dict:
         room = portal.rooms[rid]
         snap = portal.snapshot(rid)
+        link = portal.topology.link(rid)
+        boiler = portal.topology.boiler(link.boiler) if link else None
+        timed = [e for e in snap["events"] if not e["all_day"]]
         return {
             **room.as_dict(),
             "url": portal.room_url(rid),
@@ -365,7 +368,8 @@ def build_admin_app(portal: Portal) -> web.Application:
             "print_caption": portal.print_caption(rid),
             "own_caption": portal.has_own_caption(rid),
             "default_lead_minutes": portal.default_lead_minutes(),
-            "next_event": next((e for e in snap["events"] if not e["all_day"]), None),
+            "next_event": timed[0] if timed else None,
+            "events": timed[:5],
             "open_pages": portal.watcher_count(rid),
             "pin_enabled": portal.pins.enabled(rid),
             "view_only": portal.view_only(rid),
@@ -376,7 +380,10 @@ def build_admin_app(portal: Portal) -> web.Application:
             "planned": len([h for h in snap["holds"] if not h["active"]]),
             "default": portal.defaults.get(rid),
             "maintain_temp": portal.maintain_temp(rid),
-            "circuit": (portal.topology.link(rid).circuit if portal.topology.link(rid) else None),
+            "circuit": link.circuit if link else None,
+            "circuit_on": bool(link and link.circuit and is_circuit_open(portal.states.get(link.circuit))),
+            "category": link.category if link else None,
+            "boiler_name": boiler.name if boiler else None,
             "fallback": portal.options.hold_end_action,
             "manual_end": portal.options.manual_end,
             "eco_preset": portal.options.guest_preset_eco,

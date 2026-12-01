@@ -60,7 +60,7 @@
   }
 
   // ------------------------------------------------------------ views
-  var VIEWS = ["rooms", "plant", "sessions"];
+  var VIEWS = ["rooms", "plant", "sessions", "changes"];
   function current() {
     var h = location.hash.replace("#", "");
     return VIEWS.indexOf(h) > 0 ? h : "rooms";
