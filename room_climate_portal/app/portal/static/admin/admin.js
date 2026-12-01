@@ -177,7 +177,7 @@ var LOG_Q = "";
   }
 
   var CODE_KIND = { random: "aleator", readable: "ușor de citit", custom: "personalizat" };
-  var PRESET_LABEL = { none: "Fără preset", away: "Plecat", eco: "Eco", comfort: "Confort", home: "Acasă", sleep: "Somn",
+  var PRESET_LABEL = { none: "Fără preset", away: "Eco", eco: "Eco", comfort: "Confort", home: "Confort", sleep: "Somn",
     boost: "Boost", activity: "Activitate", Winter: "Iarnă", Summer: "Vară", OFF: "Oprit" };
   function presetLabel(p) { return PRESET_LABEL[p] || (p.charAt(0).toUpperCase() + p.slice(1).replace(/_/g, " ")); }
   function roomById(id) { return ROOMS.filter(function (r) { return r.id === id; })[0]; }
