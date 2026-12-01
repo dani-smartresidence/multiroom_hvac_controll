@@ -302,7 +302,7 @@
   function stepTemp(id, dir) {
     var r = roomById(id);
     if (!r) return;
-    var st = r.step || 0.5, base = PENDING[id] != null ? PENDING[id] : (r.target != null ? r.target : 21);
+    var st = 0.1, base = PENDING[id] != null ? PENDING[id] : (r.target != null ? r.target : 21);
     var v = Math.round((base + dir * st) / st) * st;
     PENDING[id] = Math.min(r.set_max, Math.max(r.set_min, Math.round(v * 100) / 100));
     renderRooms(id);
@@ -350,7 +350,7 @@
     var r = roomById(id);
     if (!r) return;
     var cur = Object.prototype.hasOwnProperty.call(MPEND, id) ? MPEND[id] : r.maintain_temp;
-    var v = cur == null ? 16 : Math.min(25, Math.max(5, Math.round((cur + dir * 0.5) * 2) / 2));
+    var v = cur == null ? 16 : Math.min(25, Math.max(5, Math.round((cur + dir * 0.1) * 10) / 10));
     MPEND[id] = v;
     renderRooms(id);
     clearTimeout(MTIMERS[id]);

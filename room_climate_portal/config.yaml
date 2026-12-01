@@ -1,5 +1,5 @@
 name: Room Climate Portal
-version: "0.23.0"
+version: "0.23.1"
 slug: room_climate_portal
 description: Per-room thermostat pages opened by scanning a QR code in each room
 url: https://github.com/dani-smartresidence/multiroom_hvac_controll
@@ -28,7 +28,7 @@ options:
   outdoor_sensor: ""
   min_temp: 16
   max_temp: 25
-  temp_step: 0.5
+  temp_step: 0.1
   default_target_temp: 21
   schedule_days: 7
   allow_mode_change: false

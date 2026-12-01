@@ -36,7 +36,7 @@ class Room:
     floor: str | None = None  # HA floor id of the room's Area
     min_temp: float = 16.0
     max_temp: float = 25.0
-    step: float = 0.5
+    step: float = 0.1
     allow_mode_change: bool = False
     issues: list[str] = field(default_factory=list)
 
@@ -167,13 +167,16 @@ def discover(
     return dict(sorted(rooms.items(), key=lambda kv: kv[1].name.lower()))
 
 
-def clamp_setpoint(room: Room, value: float, entity_attrs: dict) -> float:
+FINE_STEP = 0.1  # admin settings and the values restored from them are not tied to the guests' step
+
+
+def clamp_setpoint(room: Room, value: float, entity_attrs: dict, step: float | None = None) -> float:
     lo = room.min_temp
     hi = room.max_temp
     if isinstance(entity_attrs.get("min_temp"), (int, float)):
         lo = max(lo, float(entity_attrs["min_temp"]))
     if isinstance(entity_attrs.get("max_temp"), (int, float)):
         hi = min(hi, float(entity_attrs["max_temp"]))
-    step = room.step if room.step > 0 else 0.5
+    step = step or (room.step if room.step > 0 else FINE_STEP)
     value = round(round(value / step) * step, 2)
     return min(max(value, lo), hi)

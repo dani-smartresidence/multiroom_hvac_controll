@@ -39,7 +39,9 @@ din pagina de administrare.
 - **base_path**: `/camera` (implicit). Codurile QR duc la `https://ha.voxdomini.ro/camera/<cod>`.
 - **trust_proxy_headers**: pornește-l când în față e un reverse proxy (vezi secțiunea 3), ca limitările
   de modificări și blocările de PIN să vadă adresa reală a fiecărui telefon.
-- **min_temp / max_temp / temp_step**: limitele pentru oaspeți (se pot schimba pe cameră în `rooms.yaml`).
+- **min_temp / max_temp / temp_step**: limitele pentru oaspeți (se pot schimba pe cameră în `rooms.yaml`). `temp_step`
+  (implicit 0,1 °C) e pasul butoanelor − / + de pe pagina camerei. Din administrare temperaturile se setează
+  mereu cu pasul 0,1 °C, oricare ar fi `temp_step`.
 - **default_language**: `ro` sau `en`.
 - **pin_remember_hours / pin_max_attempts / pin_lockout_minutes**: comportamentul PIN-ului (PIN-urile se setează din administrare).
 - **publish_precondition_sensors**: creează `sensor.<area_id>_next_precondition` (timestamp) cu

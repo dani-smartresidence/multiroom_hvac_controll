@@ -340,6 +340,8 @@ async def test_admin_sets_temperature_and_mode(env):
     r = await admin.post("/api/rooms/camera_204/temperature", json={"temperature": 30})
     assert r.status == 200 and (await r.json())["target"] == 25  # clamped to the room max
     # No rate limit for staff, and no auto-off timer.
+    r = await admin.post("/api/rooms/camera_204/temperature", json={"temperature": 21.3})
+    assert r.status == 200 and (await r.json())["target"] == 21.3  # staff are not tied to the guests' step
     r = await admin.post("/api/rooms/camera_204/temperature", json={"temperature": 21})
     assert r.status == 200 and (await r.json())["target"] == 21
     assert portal.holds.active("camera_204") is None
@@ -807,9 +809,10 @@ async def test_unreadable_calendar_keeps_the_schedule(env):
 async def test_maintain_temperature_between_meetings(env):
     fake, portal, _, admin = env
     await admin.post("/api/plant/rooms/camera_204", json={"circuit": "climate.sala_plen1", "temperature": "sensor.camera_101_temperature"})
-    r = await admin.post("/api/rooms/camera_204/maintain", json={"temperature": 17.2})
+    r = await admin.post("/api/rooms/camera_204/maintain", json={"temperature": 17.24})
     row = await r.json()
-    assert r.status == 200 and row["maintain_temp"] == 17.0 and row["circuit"] == "climate.sala_plen1"
+    assert r.status == 200 and row["maintain_temp"] == 17.2 and row["circuit"] == "climate.sala_plen1"
+    r = await admin.post("/api/rooms/camera_204/maintain", json={"temperature": 17.0})
     assert (await admin.post("/api/rooms/camera_204/maintain", json={"temperature": 40})).status == 400
     # No event running and the room at 17.0: keeps it (closed, at the floor). At 16.5 it opens to maintain.
     portal.schedules["camera_204"] = []

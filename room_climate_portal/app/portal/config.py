@@ -23,7 +23,7 @@ class Options:
     outdoor_sensor: str = ""
     min_temp: float = 16.0
     max_temp: float = 25.0
-    temp_step: float = 0.5
+    temp_step: float = 0.1
     default_target_temp: float = 21.0
     default_lead_minutes: int = 45
     schedule_days: int = 7
