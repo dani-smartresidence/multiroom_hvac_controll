@@ -242,6 +242,7 @@ Un circuit pornește pentru:
 | Preîncălzire | De la ora estimată (secțiunea 10) până la eveniment, până ajunge camera la țintă |
 | Eveniment | Cât timp rulează un eveniment într-o cameră de pe circuit: sub țintă − `hysteresis` pornește, peste țintă + `hysteresis` se oprește. O cameră fără senzor se încălzește tot evenimentul. |
 | Antiîngheț | Orice cameră încălzită sub `frost_temp` (implicit 10 °C), până se încălzește cu 1 °C |
+| Între întâlniri | Camera e sub temperatura setată la Camere → Setările camerei → **Între întâlniri** (până o depășește cu `hysteresis`) |
 
 Altfel se oprește, și comută cel mult o dată la `min_switch_minutes` (implicit 10; antiîngheț-ul nu
 așteaptă). Robinetul unei camere e deschis doar cât timp camera lui are nevoie de căldură.

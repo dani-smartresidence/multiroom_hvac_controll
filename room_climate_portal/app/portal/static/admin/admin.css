@@ -322,3 +322,5 @@ svg.chart{width:100%;max-width:760px;height:auto;display:block}
   #estimates tr.open td.m-more{order:99}
   #estimates td.m-more button{width:100%;padding:10px;font-size:14px;border-radius:10px}
 }
+.maint{margin-top:10px;padding-top:8px;border-top:1px dashed var(--line)}
+.maint .tctl{align-items:center}

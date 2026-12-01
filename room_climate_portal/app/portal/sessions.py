@@ -23,6 +23,7 @@ from .topology import Topology
 RISE_C = 0.2
 MIN_HEAT_S = 600
 MAX_HEAT_S = 8 * 3600
+GLITCH_S = 120  # a flip undone within this long is the boiler cloud reporting its old state, not a switch
 MIN_COOL_S = 2 * 3600
 COOL_FIT_S = 12 * 3600
 MIN_FIT_SPAN_S = 900
@@ -126,10 +127,13 @@ class SessionTracker:
         self.note_for = None  # optional (circuit, start, end) -> note, e.g. "Test A" during an experiment
         self._known: dict[str, bool] = {}
         self._done: list[Run] = []
+        self._pending: dict[str, tuple] = {}  # circuit -> (run it ended, ts, is_open, boiler, n_open, reason)
+        self._reverted: dict[str, tuple] = {}  # circuit -> (pending flip that was undone, when it was undone)
 
     def observe(self, circuit: str, is_open: bool, ts: int, n_open: int, reason: str | None = None) -> None:
         """A circuit's state as seen now; ``n_open`` counts the open circuits of its boiler.
         ``reason`` is the decision that opened it, so the model can tell a ramp from a setback hold."""
+        self._confirm_due(ts)
         boiler = self.topology.boiler_of_circuit(circuit)
         bid = boiler.id if boiler else None
         for run in self.runs.values():
@@ -139,7 +143,32 @@ class SessionTracker:
         self._known[circuit] = is_open
         if prev is None or prev == is_open:
             return
-        current = self.runs.pop(circuit, None)
+        # The Ariston cloud shows its old state for a moment after a command: Winter, Summer 3 s later,
+        # Winter again. A flip only counts once it has held for GLITCH_S, so such a blip never splits a run.
+        pending = self._pending.pop(circuit, None)
+        reverted = self._reverted.pop(circuit, None)
+        if pending is not None:
+            if ts - pending[1] < GLITCH_S:  # undone at once: put back the run that was going on
+                if pending[0] is not None:
+                    self.runs[circuit] = pending[0]
+                self._reverted[circuit] = (pending, ts)
+                return
+            self._confirm(circuit, pending)
+        if reverted is not None and ts - reverted[1] < GLITCH_S and reverted[0][2] == is_open:
+            # The undoing was the blip: the flip it interrupted stands, from its own time.
+            self.runs.pop(circuit, None)
+            self._pending[circuit] = reverted[0]
+            return
+        self._pending[circuit] = (self.runs.pop(circuit, None), ts, is_open, bid, n_open, reason)
+
+    def _confirm_due(self, now: int) -> None:
+        for circuit, pending in list(self._pending.items()):
+            if now - pending[1] >= GLITCH_S:
+                del self._pending[circuit]
+                self._confirm(circuit, pending)
+
+    def _confirm(self, circuit: str, pending: tuple) -> None:
+        current, ts, is_open, bid, n_open, reason = pending
         if current and current.kind != "skip":
             current.end, current.end_reason = ts, ("closed" if not is_open else "opened")
             self._close(current)
@@ -148,6 +177,7 @@ class SessionTracker:
 
     def take_done(self, now: int) -> list[Run]:
         """Finished runs (also cutting heat runs longer than MAX_HEAT_S), ready for finalize()."""
+        self._confirm_due(now)
         for circuit, run in list(self.runs.items()):
             if run.kind == "heat" and now - run.start >= MAX_HEAT_S:
                 run.end, run.end_reason = now, "max_duration"

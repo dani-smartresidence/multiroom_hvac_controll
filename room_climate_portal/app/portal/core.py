@@ -34,7 +34,9 @@ PRUNE_INTERVAL_S = 86400
 MODEL_SESSIONS = 5000
 FORECAST_REFRESH_S = 1800
 SWITCH_CONFIRM_S = 300
+MAINTAIN_MIN, MAINTAIN_MAX = 5.0, 25.0
 REASON_RO = {"preheat": "preîncălzire", "event": "eveniment", "event_no_sensor": "eveniment fără senzor", "setback": "temperatura minimă",
+             "maintain": "temperatura între întâlniri",
              "coast": "oprire anticipată"}
 MAX_LEAD_MINUTES = 600
 DEFAULT_LEAD_MINUTES = 120
@@ -423,8 +425,28 @@ class Portal:
                 fc = self._outdoor_at(int(start) - int(opts.max_preheat_hours * 3600), int(start))
                 floor = setback_floor(m, float(event_target(nxt, link)), fc if fc is not None else outdoor,
                                       opts.frost_temp, opts.max_preheat_hours, opts.setback_temp)
+        maintain = self.maintain_temp(link.room_id) if link.category != "none" else None
         return room_need(link, temp, events, now_dt, is_open=is_open, hysteresis=opts.hysteresis,
-                         frost_temp=opts.frost_temp, coast_min=coast, floor=floor)
+                         frost_temp=opts.frost_temp, coast_min=coast, floor=floor, maintain=maintain)
+
+    def maintain_temp(self, room_id: str) -> float | None:
+        """Temperature kept in the room between events (Camere → Setările camerei → Între întâlniri)."""
+        value = (self.room_settings.get(room_id) or {}).get("maintain_temp")
+        return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else None
+
+    def set_maintain_temp(self, room_id: str, value: float | None, client: str = "admin") -> float | None:
+        if room_id not in self.rooms:
+            raise KeyError(room_id)
+        old = self.maintain_temp(room_id)
+        if value is None:
+            self.room_settings.clear(room_id, "maintain_temp")
+        else:
+            value = round(float(value) * 2) / 2
+            if not MAINTAIN_MIN <= value <= MAINTAIN_MAX:
+                raise ValueError("bad maintain temperature")
+            self.room_settings.update(room_id, maintain_temp=value)
+        self.audit.write(room=room_id, action="maintain_temp", client=client, old=old, new=value)
+        return value
 
     def _experiment(self, circuit: str, d: Decision, active: bool, now: int) -> Decision:
         """A scheduled test overrides the decision (frost protection excepted)."""
@@ -434,7 +456,7 @@ class Portal:
         if not active:
             self.control.finish_experiment(circuit, exp, "aborted: boiler not active")
             return d
-        if d.reason in ("preheat", "event", "event_no_sensor", "setback", "coast"):
+        if d.reason in ("preheat", "event", "event_no_sensor", "setback", "maintain", "coast"):
             self.control.finish_experiment(circuit, exp, f"aborted: {d.reason.replace('_', ' ')}")
             asyncio.create_task(self._notify(f"test_{circuit}", "Test de încălzire oprit",
                                              f"Testul pe {circuit} s-a oprit: circuitul e necesar ({REASON_RO.get(d.reason, d.reason)})."))
@@ -671,7 +693,8 @@ class Portal:
                 event_start=int(datetime.fromisoformat(ev["start"]).timestamp()),
                 event_end=int(datetime.fromisoformat(ev["end"]).timestamp()),
                 target=float(target),
-                t_now=t_now if t_now is not None else self.options.setback_temp,
+                t_now=t_now if t_now is not None else (self.maintain_temp(room_id) or self.options.setback_temp),
+                floor=self.maintain_temp(room_id),
                 fixed_lead_min=self.fixed_lead_minutes(room),
                 assumed_temp=t_now is None,
             )

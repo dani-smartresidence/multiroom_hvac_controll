@@ -600,6 +600,8 @@ async def test_heating_run_is_logged(env, monkeypatch):
     await portal.log_tick()  # baseline: zone1 closed
     zone1 = fake.states["climate.sala_plen1"]
     await fake.set_state("climate.sala_plen1", "heat", dict(zone1["attributes"], preset_mode="Winter", heat_request=1.0))
+    await asyncio.sleep(0.1)
+    await portal.log_tick(int(time.time()) + 130)  # the open has held 2 minutes: confirmed
     await fake.set_state("switch.camera_101_relay", "on", {})
     for v in ("17.0", "17.5", "18.2"):
         await fake.set_state("sensor.camera_101_temperature", v, {"device_class": "temperature"})
@@ -610,7 +612,7 @@ async def test_heating_run_is_logged(env, monkeypatch):
     assert portal.datalog.last("outdoor") == 6.0
     await fake.set_state("climate.sala_plen1", "heat", dict(zone1["attributes"], preset_mode="Summer", heat_request=0.0))
     await asyncio.sleep(0.2)
-    ids = await portal.log_tick()
+    ids = await portal.log_tick(int(time.time()) + 180)  # a close is confirmed once it held 2 minutes
     assert len(ids) == 1
     rows = await (await admin.get("/api/sessions")).json()
     assert rows[0]["kind"] == "heat" and rows[0]["room"] == "camera_101" and rows[0]["circuit"] == "climate.sala_plen1"
@@ -789,3 +791,24 @@ async def test_unreadable_calendar_keeps_the_schedule(env):
     fake.calendars["calendar.camera_204"] = []  # readable and really empty now: that is applied
     await portal.refresh_schedule("camera_204")
     assert portal.schedules["camera_204"] == []
+
+
+async def test_maintain_temperature_between_meetings(env):
+    fake, portal, _, admin = env
+    await admin.post("/api/plant/rooms/camera_204", json={"circuit": "climate.sala_plen1", "temperature": "sensor.camera_101_temperature"})
+    r = await admin.post("/api/rooms/camera_204/maintain", json={"temperature": 17.2})
+    row = await r.json()
+    assert r.status == 200 and row["maintain_temp"] == 17.0 and row["circuit"] == "climate.sala_plen1"
+    assert (await admin.post("/api/rooms/camera_204/maintain", json={"temperature": 40})).status == 400
+    # No event running and the room at 17.0: keeps it (closed, at the floor). At 16.5 it opens to maintain.
+    portal.schedules["camera_204"] = []
+    await fake.set_state("sensor.camera_101_temperature", "16.5", {"device_class": "temperature"})
+    await asyncio.sleep(0.1)
+    await portal.log_tick()
+    d = portal.decisions["climate.sala_plen1"]
+    assert d.open and d.reason == "maintain" and d.rooms[0].floor == 17.0
+    assert portal.audit.tail(5)[0]["action"] == "maintain_temp" or any(a["action"] == "maintain_temp" for a in portal.audit.tail(10))
+    r = await admin.post("/api/rooms/camera_204/maintain", json={"temperature": None})
+    assert (await r.json())["maintain_temp"] is None
+    await portal.log_tick()
+    assert portal.decisions["climate.sala_plen1"].reason == "idle"

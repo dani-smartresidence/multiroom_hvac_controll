@@ -95,7 +95,7 @@
   var CONTROL = null, CTL_OPEN = {};
   var WHY = {
     preheat: "preîncălzire pentru", preheat_warm: "cald înainte de evenimentul din", event: "eveniment în", event_no_sensor: "eveniment (fără senzor) în",
-    frost: "antiîngheț în", setback: "păstrează temperatura minimă în", coast: "oprire anticipată, evenimentul se termină în",
+    frost: "antiîngheț în", setback: "păstrează temperatura minimă în", maintain: "menține temperatura între întâlniri în", coast: "oprire anticipată, evenimentul se termină în",
     test_a: "test A (încălzire) în", test_b: "test B (răcire) în", idle: "nimic de încălzit"
   };
   // ``force``: id of a boiler card to redraw even while in use (an action on it just finished).

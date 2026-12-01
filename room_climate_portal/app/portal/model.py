@@ -89,7 +89,7 @@ def _fit(rows: list[dict], source: str) -> RoomModel:
     return m
 
 
-LEARN_SKIP_REASONS = ("setback", "frost")  # holding runs: they say nothing about how fast a room heats
+LEARN_SKIP_REASONS = ("setback", "frost", "maintain")  # holding runs: they say nothing about how fast a room heats
 
 
 def fit_models(sessions: list[dict]) -> tuple[dict[tuple[str, str], RoomModel], dict[str, RoomModel], dict[str, float]]:
@@ -154,6 +154,7 @@ class Candidate:
     t_now: float | None
     fixed_lead_min: int
     assumed_temp: bool = False  # no sensor: t_now is the setback temperature
+    floor: float | None = None  # the room is kept at least this warm between events (maintain), so it cools no lower
 
 
 @dataclass
@@ -200,6 +201,8 @@ def _estimate(c: Candidate, m: RoomModel, outdoor: float | None, n_open: int, no
             forecast = outdoor_at(start, c.event_start)
             outdoor = forecast if forecast is not None else outdoor
         t_at = predict_temp(t_now, outdoor, m.tau_h, max(0, start - now) / 3600)
+        if c.floor is not None:  # the controller keeps the room at least this warm until preheating starts
+            t_at = max(t_at, c.floor)
         parts = lead(m, t_at, c.target, outdoor, n_open)
     return {
         "room": c.room, "event_summary": c.event_summary, "event_start": c.event_start, "event_end": c.event_end,

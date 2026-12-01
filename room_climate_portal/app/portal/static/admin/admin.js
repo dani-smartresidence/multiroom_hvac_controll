@@ -109,7 +109,7 @@ var LOG_Q = "";
   // The room's saved settings: what the controls change, applied now and restored after events/timers.
   function climateCell(r) {
     var head = '<div class="mlbl">Setările camerei</div>';
-    if (!r.climate || !r.available) return head + '<div class="muted">Termostat indisponibil</div>';
+    if (!r.climate || !r.available) return head + '<div class="muted">Termostat indisponibil</div>' + maintainBlock(r);
     var d = r.default || {};
     var saved = !!d.hvac_mode;
     var temp = PENDING[r.id] != null ? PENDING[r.id] : (d.temperature != null ? d.temperature : r.target);
@@ -137,7 +137,43 @@ var LOG_Q = "";
     var differs = saved && (d.hvac_mode !== r.hvac_mode || (d.preset_mode && d.preset_mode !== (r.preset_mode || "none")) ||
       (!d.preset_mode && d.hvac_mode !== "off" && d.temperature != null && r.target != null && Math.abs(d.temperature - r.target) > 0.01));
     if (differs) note += ' <span class="diff">Termostatul are acum alte valori' + (r.hold ? " (încălzire de la oaspeți)" : "") + ".</span>";
-    return head + '<div class="tctl">' + stepper + sel + "</div>" + '<div class="after">' + note + "</div>";
+    return head + '<div class="tctl">' + stepper + sel + "</div>" + '<div class="after">' + note + "</div>" + maintainBlock(r);
+  }
+  // Temperature the heating controller keeps in the room when it has no event (per room, add-on setting).
+  var MPEND = {}, MTIMERS = {};
+  function maintainBlock(r) {
+    var pending = Object.prototype.hasOwnProperty.call(MPEND, r.id);
+    var v = pending ? MPEND[r.id] : r.maintain_temp;
+    var note = !r.circuit ? "Camera nu e legată de un circuit (Instalație), deci valoarea nu are efect până o legi."
+      : v == null ? "Între întâlniri: doar antiîngheț." : "Când nu are întâlnire, circuitul ține camera la cel puțin " + num(v) + " °C.";
+    return '<div class="maint"><div class="mlbl">Între întâlniri</div><div class="tctl"><div class="stepper' + (pending ? " pending" : "") + '">' +
+      '<button type="button" class="small" data-maint="' + esc(r.id) + '" data-dir="-1"' + (v == null || v <= 5 ? " disabled" : "") + ' aria-label="Mai puțin">−</button>' +
+      "<b>" + (v == null ? "oprit" : num(v) + " °C") + "</b>" +
+      '<button type="button" class="small" data-maint="' + esc(r.id) + '" data-dir="1"' + (v != null && v >= 25 ? " disabled" : "") + ' aria-label="Mai mult">+</button></div>' +
+      (v != null ? '<button type="button" class="small" data-maint-off="' + esc(r.id) + '">Fără</button>' : "") +
+      '</div><div class="after">' + note + "</div></div>";
+  }
+  function saveMaintain(id, value) {
+    var r = roomById(id);
+    sendRoom(id, "maintain", { temperature: value }).then(function (row) {
+      if (MPEND[id] === value) delete MPEND[id];
+      replaceRoom(row);
+      flash(row.name + (value == null ? ": între întâlniri doar antiîngheț" : ": între întâlniri cel puțin " + num(value) + " °C"));
+    }).catch(function (e) {
+      delete MPEND[id];
+      renderRooms(id);
+      flash((r ? r.name : id) + ": " + e.message);
+    });
+  }
+  function stepMaintain(id, dir) {
+    var r = roomById(id);
+    if (!r) return;
+    var cur = Object.prototype.hasOwnProperty.call(MPEND, id) ? MPEND[id] : r.maintain_temp;
+    var v = cur == null ? 16 : Math.min(25, Math.max(5, Math.round((cur + dir * 0.5) * 2) / 2));
+    MPEND[id] = v;
+    renderRooms(id);
+    clearTimeout(MTIMERS[id]);
+    MTIMERS[id] = setTimeout(function () { saveMaintain(id, MPEND[id]); }, 700);
   }
 
   var CODE_KIND = { random: "aleator", readable: "ușor de citit", custom: "personalizat" };
@@ -308,7 +344,7 @@ var LOG_Q = "";
     event_end: "sfârșit de eveniment", event_removed: "eveniment șters", timer: "timer", stopped: "oprit", preheat: "preîncălzire",
     preheat_warm: "cald înainte de eveniment", event: "eveniment", event_no_sensor: "eveniment fără senzor", frost: "antiîngheț",
     setback: "temperatura minimă de așteptare", coast: "oprire anticipată", test_a: "test A", test_b: "test B", idle: "nimic de încălzit",
-    automation_on: "o automatizare preluată a fost repornită"
+    automation_on: "o automatizare preluată a fost repornită", maintain: "temperatura între întâlniri"
   };
   var FIELD = { boiler: "centrală", circuit: "circuit", valve: "robinet", temperature: "senzor", category: "încălzire", comfort: "confort" };
   function reason(r) { return REASON[r] || String(r || "").replace(/_/g, " "); }
@@ -346,6 +382,7 @@ var LOG_Q = "";
         .map(function (k) { return FIELD[k] + " " + esc(a[k] == null ? "automat" : a[k]); }).join(", ");
       case "session_note": return "Notă în jurnalul de încălzire: " + esc(a.note || "ștearsă");
       case "print_caption": return "Text la printare: " + esc(a.new);
+      case "maintain_temp": return "Între întâlniri: " + (a.old == null ? "oprit" : num(a.old) + " °C") + " → " + (a.new == null ? "oprit" : num(a.new) + " °C");
       case "lead_time": return a.room === "all" ? "Preîncălzire pentru toate camerele: " + esc(a.new) + " min"
         : "Preîncălzire " + esc(a.old) + " → " + esc(a.new) + " min" + (a.source !== "room" ? " (înapoi la valoarea comună)" : "");
       default: return esc(a.action) + " " + esc(a.new || "");
@@ -452,6 +489,10 @@ var LOG_Q = "";
         flash(row.name + ": preîncălzirea revine la " + row.lead_minutes + " min (valoarea comună)");
       }).catch(function (e) { renderRooms(lrid); flash(e.message); });
     }
+    var mb2 = ev.target.closest("button[data-maint]");
+    if (mb2) return stepMaintain(mb2.getAttribute("data-maint"), parseInt(mb2.getAttribute("data-dir"), 10));
+    var mo = ev.target.closest("button[data-maint-off]");
+    if (mo) { var moid = mo.getAttribute("data-maint-off"); clearTimeout(MTIMERS[moid]); MPEND[moid] = null; renderRooms(moid); return saveMaintain(moid, null); }
     var tb = ev.target.closest("button[data-temp]");
     if (tb) return stepTemp(tb.getAttribute("data-temp"), parseInt(tb.getAttribute("data-dir"), 10));
     if (ev.target.id === "clear") {
