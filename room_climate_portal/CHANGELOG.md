@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.24.0
+- **„Între întâlniri” se numește acum Eco**: temperatura ținută într-o cameră între evenimente, setată pe fiecare
+  cameră (Camere → Încălzire → Eco). Fără Eco, între evenimente centrala nu pornește pentru acea cameră.
+- **Antiîngheț-ul e doar alertă**: `frost_temp` nu mai pornește centralele. O cameră sub prag apare cu roșu
+  („Sub antiîngheț: 9,8 °C”) în Camere, în cardurile și detaliile centralelor și în tabelul Camere și senzori,
+  cu o bandă roșie sus în Instalație, și primești o notificare (cel mult o dată la 6 h pe cameră).
+- Temperatura minimă de așteptare dinaintea evenimentelor nu mai e ridicată la `frost_temp` (doar la 5 °C).
+- Categoria „Doar antiîngheț” a unei camere se numește „Doar Eco (fără evenimente)”.
+- Temperatura afișată pe rândul camerei e cea după care decide încălzirea (senzorul legat în Instalație).
+
 ## 0.23.1
 - **Temperaturile se setează cu pasul 0,1 °C**: temperatura camerei și „Între întâlniri” din administrare, confortul
   camerei (Instalație → Camere și senzori) și testul de învățare. Valorile salvate în administrare (de exemplu

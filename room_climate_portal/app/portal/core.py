@@ -307,6 +307,7 @@ class Portal:
         await self.control_tick(estimates, now)
         await self._publish_circuit_sensors(estimates)
         await self._check_sensors(now)
+        await self._check_frost(now)
         return ids
 
     # ----------------------------------------------------------------- forecast
@@ -357,6 +358,26 @@ class Portal:
             _LOGGER.warning("Cannot notify %s: %s", key, err)
         self.audit.write(action="notify", client="controller", key=key, new=title, detail=message)
         return True
+
+    def frost_alerts(self) -> dict[str, float]:
+        """Heated rooms whose temperature is below ``frost_temp``. Only an alert: nothing is switched for it."""
+        out = {}
+        for link in self.topology.links.values():
+            if link.room_id not in self.rooms or link.category == "none":
+                continue
+            temp = room_temperature(link, self.states)
+            if temp is not None and temp < self.options.frost_temp:
+                out[link.room_id] = temp
+        return out
+
+    async def _check_frost(self, now: int) -> None:
+        cold = self.frost_alerts()
+        for rid, temp in cold.items():
+            name = self.rooms[rid].name
+            await self._notify(f"frost_{rid}", f"{name}: sub antiîngheț",
+                               f"{name} are {temp:.1f} °C, sub pragul de antiîngheț de {self.options.frost_temp:.1f} °C. "
+                               "Centrala nu pornește pentru asta: setează Eco pe cameră dacă vrei să fie ținută caldă.",
+                               cooldown_s=6 * 3600, now=now)
 
     async def _check_sensors(self, now: int) -> None:
         offline = sorted(
@@ -434,13 +455,13 @@ class Portal:
             if start - now <= opts.setback_horizon_hours * 3600:
                 fc = self._outdoor_at(int(start) - int(opts.max_preheat_hours * 3600), int(start))
                 floor = setback_floor(m, float(event_target(nxt, link)), fc if fc is not None else outdoor,
-                                      opts.frost_temp, opts.max_preheat_hours, opts.setback_temp)
+                                      MAINTAIN_MIN, opts.max_preheat_hours, opts.setback_temp)
         maintain = self.maintain_temp(link.room_id) if link.category != "none" else None
         return room_need(link, temp, events, now_dt, is_open=is_open, hysteresis=opts.hysteresis,
-                         frost_temp=opts.frost_temp, coast_min=coast, floor=floor, maintain=maintain)
+                         coast_min=coast, floor=floor, maintain=maintain)
 
     def maintain_temp(self, room_id: str) -> float | None:
-        """Temperature kept in the room between events (Camere → Setările camerei → Între întâlniri)."""
+        """Eco: the temperature kept in the room between events (Camere → Încălzire → Eco)."""
         value = (self.room_settings.get(room_id) or {}).get("maintain_temp")
         return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else None
 
@@ -762,7 +783,7 @@ class Portal:
                 )
             boilers.append({"id": b.id, "name": b.name, "circuits": circuits, "open": sum(c["open"] for c in circuits),
                             "floors": b.floors, "rooms": b.rooms})
-        rooms = []
+        rooms, cold = [], self.frost_alerts()
         for rid, room in self.rooms.items():
             link = self.topology.link(rid)
             if link is None:
@@ -773,6 +794,7 @@ class Portal:
                     "name": room.name,
                     "subtitle": room.subtitle,
                     "temp_now": room_temperature(link, self.states),
+                    "below_frost": rid in cold,
                     "valve_open": is_valve_open(self.states.get(link.valve)) if link.valve else None,
                     "issues": self.topology.issues(rid, self.states),
                 }
@@ -795,7 +817,7 @@ class Portal:
             "sensor_values": sensors,
         }
         return {"boilers": boilers, "rooms": rooms, "candidates": candidates, "floors": self.floors,
-                "default_target": self.options.default_target_temp}
+                "default_target": self.options.default_target_temp, "frost_temp": self.options.frost_temp}
 
     def update_boiler_floors(self, boiler_id: str, floors: list[str], client: str = "admin"):
         before = list((self.topology.boiler(boiler_id) or Boiler("", "")).floors)

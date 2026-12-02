@@ -18,7 +18,7 @@ from .holds import HoldError
 from .ha import HAError
 from .pins import PIN_RE, PinLocked
 from .tokens import CodeError
-from .topology import TopologyError, is_circuit_open
+from .topology import TopologyError, is_circuit_open, room_temperature
 
 _LOGGER = logging.getLogger(__name__)
 STATIC = Path(__file__).parent / "static"
@@ -344,6 +344,7 @@ def build_admin_app(portal: Portal) -> web.Application:
         link = portal.topology.link(rid)
         boiler = portal.topology.boiler(link.boiler) if link else None
         timed = [e for e in snap["events"] if not e["all_day"]]
+        room_temp = room_temperature(link, portal.states) if link else None
         return {
             **room.as_dict(),
             "url": portal.room_url(rid),
@@ -380,6 +381,9 @@ def build_admin_app(portal: Portal) -> web.Application:
             "planned": len([h for h in snap["holds"] if not h["active"]]),
             "default": portal.defaults.get(rid),
             "maintain_temp": portal.maintain_temp(rid),
+            "room_temp": room_temp,
+            "frost_temp": portal.options.frost_temp,
+            "below_frost": bool(link and link.category != "none" and room_temp is not None and room_temp < portal.options.frost_temp),
             "circuit": link.circuit if link else None,
             "circuit_on": bool(link and link.circuit and is_circuit_open(portal.states.get(link.circuit))),
             "category": link.category if link else None,

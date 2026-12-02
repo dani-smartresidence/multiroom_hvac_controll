@@ -35,6 +35,9 @@
   var EYE = '<svg viewBox="0 0 24 24" role="img" aria-label="Doar vizualizare"><title>Doar vizualizare</title><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="2"/></svg>';
   var CHEV = '<svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6" fill="none" stroke="currentColor" stroke-width="2"/></svg>';
 
+  // The temperature the heating decides on: the room's linked sensor, else its thermostat's reading.
+  function cur(r) { return r.room_temp != null ? r.room_temp : r.current; }
+  function frostText(r) { return "Sub antiîngheț: " + num(cur(r)) + " °C (pragul e " + num(r.frost_temp) + " °C)"; }
   function isHeating(r) { return !!(r.available && r.hvac_mode !== "off" && r.heating_on); }
   // The room's events that still matter: a missing room calendar is not a problem when the room has no events anyway.
   function roomIssues(r) {
@@ -53,6 +56,7 @@
     var now = Date.now(), ev = r.next_event, win = eventWindow(ev, now);
     var heating = isHeating(r) || !!r.circuit_on;
     if (r.category === "none") return { k: "off", text: "Nu se încălzește" };
+    if (r.below_frost) return { k: "issue", text: frostText(r), frost: true };
     if (r.hold) return { k: "heat", text: (r.hold.kind === "planned" ? "Perioadă planificată" : "Manual de la oaspeți") + " până la " + hm(r.hold.end) };
     if (win === "during") return { k: heating ? "heat" : "idle", text: (heating ? "Încălzește · " : "La temperatură · ") + "eveniment acum: " + ev.summary };
     if (win === "preheat") return { k: "heat", text: "Preîncălzește pentru " + ev.summary + " (" + hm(ev.start) + ")" };
@@ -60,9 +64,9 @@
     var issues = roomIssues(r);
     if (issues.length) return { k: "issue", text: cap(issueText(issues[0])) };
     if (r.climate && !r.available) return { k: "issue", text: "Termostat indisponibil" };
-    if (r.current == null && r.circuit) return { k: "issue", text: "Fără temperatură în cameră" };
+    if (cur(r) == null && r.circuit) return { k: "issue", text: "Fără temperatură în cameră" };
     if (win === "soon") return { k: "pre", text: "Pornește " + when2(ev.precondition_start) };
-    return { k: "idle", text: r.maintain_temp != null ? "Așteaptă · ține cel puțin " + num(r.maintain_temp) + " °C" : "Așteaptă" };
+    return { k: "idle", text: r.maintain_temp != null ? "Așteaptă · Eco " + num(r.maintain_temp) + " °C" : "Așteaptă" };
   }
   // The temperature the room is heading to now.
   function aim(r) {
@@ -73,8 +77,8 @@
   }
   function bar(r) {
     var t = aim(r);
-    if (r.current == null || t == null) return 0;
-    return Math.max(4, Math.min(100, Math.round(100 - (t - r.current) * 20)));
+    if (cur(r) == null || t == null) return 0;
+    return Math.max(4, Math.min(100, Math.round(100 - (t - cur(r)) * 20)));
   }
 
   // ------------------------------------------------------------ search / filter
@@ -121,7 +125,7 @@
       '<span class="ricon">' + ICON[st.k] + "</span>" +
       '<span class="rmain"><b class="rname">' + esc(r.name) + '</b><span class="rstate">' + esc(st.text) + "</span>" +
         '<span class="rev m-only">' + esc(evText) + "</span></span>" +
-      '<span class="rtemp"><span><b>' + (r.current == null ? "–" : num(r.current) + "°") + "</b>" +
+      '<span class="rtemp"><span><b' + (r.below_frost ? ' class="cold"' : "") + ">" + (cur(r) == null ? "–" : num(cur(r)) + "°") + "</b>" +
         (t != null ? ' <small>→ ' + num(t) + "°</small>" : "") + "</span>" +
         '<span class="bar d-only"><i style="width:' + bar(r) + '%"></i></span></span>' +
       '<span class="rnext d-only"><span>' + esc(evText) + "</span><small>" + esc(preText) + "</small></span>" +
@@ -227,7 +231,7 @@
     else if (st.k === "idle" && ev) sentence = st.text + ". Următorul eveniment: " + ev.summary + ", " + time(ev.start) + ".";
     var issues = roomIssues(r).map(function (i) { return '<span class="issue">' + esc(issueText(i)) + "</span>"; }).join(" ");
     var hero = '<div class="p-hero k-' + st.k + '" data-key="hero:' + esc(r.id) + '">' +
-      '<div class="p-temps"><div><span class="plbl">În cameră</span><b class="p-cur">' + (r.current == null ? "–" : num(r.current) + "°") + "</b></div>" +
+      '<div class="p-temps"><div><span class="plbl">În cameră</span><b class="p-cur' + (r.below_frost ? " cold" : "") + '">' + (cur(r) == null ? "–" : num(cur(r)) + "°") + "</b></div>" +
         (t != null ? '<div class="p-aim"><span class="plbl">Ținta acum</span><b>' + num(t) + "°</b></div>" : "") + "</div>" +
       '<div class="bar"><i style="width:' + bar(r) + '%"></i></div>' +
       '<div class="p-state"><span class="ricon">' + ICON[st.k] + "</span><span>" + esc(sentence) + "</span></div>" +
@@ -326,12 +330,12 @@
     var pending = Object.prototype.hasOwnProperty.call(MPEND, r.id);
     var v = pending ? MPEND[r.id] : r.maintain_temp;
     var note = !r.circuit ? "Camera nu e legată de un circuit (Instalație), deci valoarea nu are efect până o legi."
-      : v == null ? "Între întâlniri: doar antiîngheț." : "Când nu are întâlnire, circuitul ține camera la cel puțin " + num(v) + " °C.";
-    return '<h3 class="plbl">Între întâlniri</h3><div class="stepper' + (pending ? " pending" : "") + '">' +
+      : v == null ? "Fără Eco: între evenimente centrala nu pornește pentru această cameră." : "Între evenimente, centrala ține camera la cel puțin " + num(v) + " °C.";
+    return '<h3 class="plbl">Eco</h3><div class="stepper' + (pending ? " pending" : "") + '">' +
       '<button type="button" data-maint="' + esc(r.id) + '" data-dir="-1"' + (v == null || v <= 5 ? " disabled" : "") + ' aria-label="Mai puțin">−</button>' +
       "<b>" + (v == null ? "oprit" : num(v) + " °C") + "</b>" +
       '<button type="button" data-maint="' + esc(r.id) + '" data-dir="1"' + (v != null && v >= 25 ? " disabled" : "") + ' aria-label="Mai mult">+</button></div>' +
-      (v != null ? '<button type="button" class="wide-btn" data-maint-off="' + esc(r.id) + '">Doar antiîngheț</button>' : "") +
+      (v != null ? '<button type="button" class="wide-btn" data-maint-off="' + esc(r.id) + '">Fără Eco</button>' : "") +
       '<p class="after">' + note + "</p>";
   }
   function saveMaintain(id, value) {
@@ -339,7 +343,7 @@
     sendRoom(id, "maintain", { temperature: value }).then(function (row) {
       if (MPEND[id] === value) delete MPEND[id];
       replaceRoom(row);
-      flash(row.name + (value == null ? ": între întâlniri doar antiîngheț" : ": între întâlniri cel puțin " + num(value) + " °C"));
+      flash(row.name + (value == null ? ": fără Eco" : ": Eco " + num(value) + " °C"));
     }).catch(function (e) {
       delete MPEND[id];
       renderRooms(id);
@@ -508,7 +512,7 @@
     event_end: "sfârșit de eveniment", event_removed: "eveniment șters", timer: "timer", stopped: "oprit", preheat: "preîncălzire",
     preheat_warm: "cald înainte de eveniment", event: "eveniment", event_no_sensor: "eveniment fără senzor", frost: "antiîngheț",
     setback: "temperatura minimă de așteptare", coast: "oprire anticipată", test_a: "test A", test_b: "test B", idle: "nimic de încălzit",
-    automation_on: "o automatizare preluată a fost repornită", maintain: "temperatura între întâlniri"
+    automation_on: "o automatizare preluată a fost repornită", maintain: "Eco"
   };
   var FIELD = { boiler: "centrală", circuit: "circuit", valve: "robinet", temperature: "senzor", category: "încălzire", comfort: "confort" };
   function reason(r) { return REASON[r] || String(r || "").replace(/_/g, " "); }
@@ -547,7 +551,7 @@
       case "session_note": return "Notă în jurnalul de încălzire: " + esc(a.note || "ștearsă");
       case "print_caption": return "Text la printare: " + esc(a.new);
       case "boiler_floors": return "Etajele centralei: " + esc((a.old || []).join(", ") || "niciunul") + " → " + esc((a.new || []).join(", ") || "niciunul");
-      case "maintain_temp": return "Între întâlniri: " + (a.old == null ? "oprit" : num(a.old) + " °C") + " → " + (a.new == null ? "oprit" : num(a.new) + " °C");
+      case "maintain_temp": return "Eco: " + (a.old == null ? "oprit" : num(a.old) + " °C") + " → " + (a.new == null ? "oprit" : num(a.new) + " °C");
       case "lead_time": return a.room === "all" ? "Preîncălzire pentru toate camerele: " + esc(a.new) + " min"
         : "Preîncălzire " + esc(a.old) + " → " + esc(a.new) + " min" + (a.source !== "room" ? " (înapoi la valoarea comună)" : "");
       default: return esc(a.action) + " " + esc(a.new || "");

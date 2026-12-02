@@ -79,7 +79,7 @@
   // Three sub-tabs: Boilers (a card per boiler, its details below or on a phone screen of their own),
   // Rooms and sensors (the room → boiler/circuit/sensor links) and Shared settings.
   var PLANT = null, CONTROL = null, EST = null, CTL_OPEN = {};
-  var CATEGORY = { event: "După evenimentele din calendar", frost: "Doar antiîngheț", none: "Nu se încălzește" };
+  var CATEGORY = { event: "După evenimentele din calendar", frost: "Doar Eco (fără evenimente)", none: "Nu se încălzește" };
   function roomName(id) {
     var r = PLANT && PLANT.rooms.filter(function (x) { return x.room_id === id; })[0];
     return r ? r.name : id;
@@ -106,7 +106,7 @@
 
   var WHY = {
     preheat: "preîncălzire pentru", preheat_warm: "cald înainte de evenimentul din", event: "eveniment în", event_no_sensor: "eveniment (fără senzor) în",
-    frost: "antiîngheț în", setback: "păstrează temperatura minimă în", maintain: "menține temperatura între întâlniri în", coast: "oprire anticipată, evenimentul se termină în",
+    frost: "antiîngheț în", setback: "păstrează temperatura minimă în", maintain: "Eco în", coast: "oprire anticipată, evenimentul se termină în",
     test_a: "test A (încălzire) în", test_b: "test B (răcire) în", idle: "nimic de încălzit"
   };
   function decisionText(c, active) {
@@ -183,6 +183,7 @@
       '<button type="button" data-mode="active"' + (active ? ' class="on act"' : "") + ' aria-pressed="' + active + '">Activ</button></span>';
   }
   function roomTemp(id) { var r = PLANT.rooms.filter(function (x) { return x.room_id === id; })[0]; return r ? r.temp_now : null; }
+  function isCold(id) { return PLANT.rooms.some(function (x) { return x.room_id === id && x.below_frost; }); }
   function boilerRooms(b) {
     var out = [];
     b.circuits.forEach(function (c) { c.rooms.forEach(function (r) { if (!out.some(function (o) { return o.room === r.room; })) out.push(r); }); });
@@ -199,7 +200,7 @@
     var heated = d && d.open && d.detail ? d.detail.split(", ") : [];
     var rooms = boilerRooms(b).map(function (r) {
       var t = roomTemp(r.room);
-      return '<span class="rchip' + (heated.indexOf(r.room) !== -1 ? " on" : "") + '"><i></i>' + esc(r.name) + (t != null ? " <b>" + num(t) + "°</b>" : "") + "</span>";
+      return '<span class="rchip' + (heated.indexOf(r.room) !== -1 ? " on" : "") + (isCold(r.room) ? " cold" : "") + '"' + (isCold(r.room) ? ' title="Sub antiîngheț"' : "") + "><i></i>" + esc(r.name) + (t != null ? " <b>" + num(t) + "°</b>" : "") + "</span>";
     }).join("") || '<span class="muted">Nicio cameră legată</span>';
     var fl = floorNames(info);
     var meta = [fl.length ? "Încălzește: " + fl.join(", ") : "Niciun etaj ales",
@@ -275,7 +276,7 @@
       var link = PLANT.rooms.filter(function (x) { return x.room_id === r.room; })[0] || {};
       var t = roomTemp(r.room);
       return '<li class="bline"><div><b>' + esc(r.name) + '</b><small class="mono muted">' + esc(r.sensor || "fără senzor") + "</small>" +
-        "<small>" + esc(CATEGORY[link.category] || "") + "</small></div><b class=\"bt\">" + (t == null ? "–" : num(t) + "°") + "</b></li>";
+        "<small>" + esc(CATEGORY[link.category] || "") + "</small></div><b class=\"bt" + (isCold(r.room) ? " cold" : "") + "\">" + (t == null ? "–" : num(t) + "°") + "</b></li>";
     }).join("");
     return '<div class="bcol"><h3 class="plbl">Camerele ei</h3>' + (list ? '<ul class="blist">' + list + "</ul>" : '<p class="muted">Nicio cameră legată.</p>') +
       '<p class="muted small">Centrala, circuitul și senzorul fiecărei camere se schimbă la <a href="#plant" data-ptab="rooms">Camere și senzori</a>.</p></div>' +
@@ -349,9 +350,10 @@
       (open === 1 ? "circuit pornit" : "circuite pornite") + " · afară " + (EST.outdoor == null ? "necunoscut" : num(EST.outdoor) + " °C") +
       (EST.forecast ? " · cu prognoză" : ""));
     var s = CONTROL.settings;
-    Live.html($("#plant-alerts"), s.frost_temp > 12 ? '<div class="alert"><span class="ricon">' + IC.issue + "</span><span>Antiîngheț e setat la <b>" + num(s.frost_temp) +
-      " °C</b>: orice cameră încălzită sub această temperatură pornește centrala, chiar fără eveniment. Recomandat: 10 °C și „Între întâlniri” pe fiecare cameră.</span>" +
-      '<button type="button" class="small" data-ptab="settings">Setări comune</button></div>' : "");
+    var cold = PLANT.rooms.filter(function (r) { return r.below_frost; });
+    Live.html($("#plant-alerts"), cold.length ? '<div class="alert red"><span class="ricon">' + IC.issue + "</span><span><b>Sub antiîngheț (" + num(s.frost_temp) + " °C):</b> " +
+      cold.map(function (r) { return esc(r.name) + " " + num(r.temp_now) + " °C"; }).join(" · ") +
+      ". Centrala nu pornește pentru asta; setează Eco pe cameră dacă trebuie ținută caldă.</span></div>" : "");
     if (wide() && (!BSEL || !CONTROL.boilers.some(function (b) { return b.id === BSEL; })) && CONTROL.boilers.length) BSEL = CONTROL.boilers[0].id;
     Live.list($("#control"), CONTROL.boilers.map(boilerCard).join("") || '<p class="empty" data-key="none">Nicio centrală. Adaugă-le în <code>/data/topology.json</code>.</p>', forceBoiler);
     var un = $("#est-unlinked");
@@ -369,9 +371,9 @@
       return '<div class="scard' + (warn ? " warn" : "") + '" data-key="' + esc(name) + '"><div class="s-h"><b>' + esc(name) + '</b><b class="s-v">' + value + "</b></div><span>" + help + "</span></div>";
     }
     Live.list($("#settings-grid"), [
-      card("Antiîngheț", num(s.frost_temp) + " °C", "Sub această temperatură orice cameră încălzită pornește centrala, chiar fără eveniment. Recomandat 10 °C; minimul pe cameră se pune la „Între întâlniri”.", s.frost_temp > 12),
+      card("Antiîngheț (doar alertă)", num(s.frost_temp) + " °C", "O cameră sub această temperatură apare cu roșu și primești o notificare. Nu pornește centrala: temperatura ținută între evenimente se setează pe fiecare cameră, la Eco."),
       card("Histerezis", "±" + num(s.hysteresis) + " °C", "În timpul evenimentului circuitul pornește sub țintă − " + num(s.hysteresis) + " și se oprește peste țintă + " + num(s.hysteresis) + "."),
-      card("Minute între comutări", s.min_switch_minutes + " min", "Cel mai scurt timp între două comutări ale aceluiași circuit (antiîngheț-ul nu așteaptă)."),
+      card("Minute între comutări", s.min_switch_minutes + " min", "Cel mai scurt timp între două comutări ale aceluiași circuit."),
       card("Oprire anticipată", num(s.coast_drop) + " °C · " + s.max_coast_minutes + " min", "Încălzirea se oprește înainte de finalul evenimentului cât timp camera pierde cel mult atât până la final."),
       card("Cea mai lungă preîncălzire", num(s.max_preheat_hours) + " h", "Înaintea unui eveniment, camera nu coboară sub temperatura din care preîncălzirea ar dura mai mult de atât."),
       card("Minimul înainte de evenimente", num(s.setback_horizon_hours, 0) + " h", "Temperatura minimă de așteptare se aplică doar dacă următorul eveniment e în acest interval."),
@@ -566,7 +568,7 @@
   }
   function targetText(r) {
     if (r.category === "none") return '<span class="muted">nu se încălzește</span>';
-    if (r.category === "frost") return '<span class="muted">doar antiîngheț</span>';
+    if (r.category === "frost") return '<span class="muted">doar Eco</span>';
     return r.comfort != null ? "<b>" + num(r.comfort) + " °C</b>" : num(PLANT.default_target) + ' °C <span class="muted">implicit</span>';
   }
   function linkRows(r) {
@@ -577,7 +579,7 @@
       '<td class="lname"><b>' + esc(r.name) + "</b>" + (heat ? ' <span class="heat-on" title="Circuitul încălzește">●</span>' : "") +
         '<div class="muted">' + esc(r.subtitle || "") + (c ? (r.subtitle ? " · " : "") + esc(c.circuit.name) : "") + "</div>" + issues + "</td>" +
       '<td class="mono">' + targetText(r) + "</td>" +
-      '<td class="mono">' + (r.temp_now == null ? '<span class="muted">–</span>' : "<b>" + num(r.temp_now) + " °C</b>") + "</td>" +
+      '<td class="mono">' + (r.temp_now == null ? '<span class="muted">–</span>' : "<b" + (r.below_frost ? ' class="cold" title="Sub antiîngheț"' : "") + ">" + num(r.temp_now) + " °C</b>") + "</td>" +
       '<td class="lmore"><button type="button" class="small more" data-link-more="' + esc(r.room_id) + '" aria-expanded="' + open + '">' +
         (open ? "Mai puțin ▴" : "Setări ▾") + "</button></td></tr>";
     return summary + (open ? linkSettings(r) : "");
