@@ -106,7 +106,7 @@
 
   var WHY = {
     preheat: "preîncălzire pentru", preheat_warm: "cald înainte de evenimentul din", event: "eveniment în", event_no_sensor: "eveniment (fără senzor) în",
-    frost: "antiîngheț în", setback: "păstrează temperatura minimă în", maintain: "Eco în", coast: "oprire anticipată, evenimentul se termină în",
+    frost: "antiîngheț în", setback: "păstrează temperatura minimă în", maintain: "Eco în", manual: "încălzire manuală în", coast: "oprire anticipată, evenimentul se termină în",
     test_a: "test A (încălzire) în", test_b: "test B (răcire) în", idle: "nimic de încălzit"
   };
   function decisionText(c, active) {

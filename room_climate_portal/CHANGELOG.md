@@ -1,6 +1,10 @@
 # Changelog
 
 ## 0.25.0
+- **Încălzirea manuală pornește acum și centrala**: o cameră cu încălzire manuală (de pe pagina camerei sau
+  din administrare) cere căldură circuitului ei până la ținta termostatului, ca un eveniment. Înainte,
+  cu centrala în modul Activ, circuitul rămânea oprit dacă camera era peste Eco (de exemplu 106: 15,5 °C,
+  Eco 14 °C, manual 21 °C). Motivul apare ca „încălzire manuală” în Instalație și în Modificări.
 - **Încălzire manuală din administrare**: în Camere → Încălzire, blocul **Încălzire manuală** face ce face
   pagina camerei: alegi temperatura (pas 0,1 °C) și pornești pentru 1 h, 2 h, 4 h sau până la o oră.
   Cât timp merge: schimbi temperatura, +30 min, +1 h, **Încheie** sau **Încheie la**. Poți și programa

@@ -144,3 +144,19 @@ def test_room_need_maintain_between_meetings():
     assert decide([n]).reason == "maintain" and decide([n]).open
     none = room_need(RoomLink("x", category="none"), 5.0, [], NOW, is_open=False, hysteresis=0.3, maintain=17.0)
     assert none.reason == "not_heated"
+
+
+def test_room_need_manual_heating():
+    link = RoomLink("sala", circuit="climate.sala_plen1")
+    # Room 106: 15.5 °C, Eco 14, manual heating to 21 -> the circuit must open.
+    n = room_need(link, 15.5, [], NOW, is_open=False, hysteresis=0.3, maintain=14.0, manual=21.0)
+    assert n.heat and n.reason == "manual" and n.target == 21.0
+    assert decide([n]).open and decide([n]).reason == "manual"
+    assert room_need(link, None, [], NOW, is_open=False, hysteresis=0.3, manual=21.0).heat  # no sensor: heat anyway
+    warm = room_need(link, 21.0, [], NOW, is_open=False, hysteresis=0.3, maintain=14.0, manual=21.0)
+    assert not warm.heat and warm.reason == "warm"
+    # During an event, the higher target wins.
+    assert room_need(link, 21.5, [event(10, 12, target=21.0)], NOW, is_open=False, hysteresis=0.3, manual=23.0).reason == "manual"
+    assert room_need(link, 20.0, [event(10, 12, target=22.0)], NOW, is_open=False, hysteresis=0.3, manual=21.0).reason == "event"
+    none = room_need(RoomLink("x", category="none"), 15.0, [], NOW, is_open=False, hysteresis=0.3, manual=21.0)
+    assert not none.heat

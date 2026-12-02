@@ -85,12 +85,21 @@ def event_target(ev: dict, link: RoomLink) -> float:
 
 def room_need(link: RoomLink, temp: float | None, events: list[dict], now: datetime, *, is_open: bool,
               hysteresis: float, coast_min: float = 0.0, floor: float | None = None,
-              maintain: float | None = None) -> RoomNeed:
+              maintain: float | None = None, manual: float | None = None) -> RoomNeed:
     """What one room asks of its circuit right now (preheat is decided per circuit). ``maintain`` is the
-    temperature the admin wants kept between events in this room; the higher of it and ``floor`` wins."""
+    temperature the admin wants kept between events in this room; the higher of it and ``floor`` wins.
+    ``manual`` is the target of manual heating running in the room (room page or admin page)."""
     if link.category == "none":
         return RoomNeed(link.room_id, False, "not_heated", temp)
     ev = running_event(events, now) if link.category == "event" else None
+    if manual is not None and (ev is None or manual > event_target(ev, link)):
+        if temp is None:
+            return RoomNeed(link.room_id, True, "manual", None, manual)
+        heat = temp < manual + hysteresis if is_open else temp <= manual - hysteresis
+        if heat:
+            return RoomNeed(link.room_id, True, "manual", temp, manual)
+        if ev is None:
+            return RoomNeed(link.room_id, False, "warm", temp, manual)
     if ev is None:
         keep, why = floor, "setback"
         if maintain is not None and (keep is None or maintain >= keep):
@@ -109,8 +118,8 @@ def room_need(link: RoomLink, temp: float | None, events: list[dict], now: datet
 
 def decide_circuit(circuit: str, boiler: str | None, needs: list[RoomNeed], estimate: dict | None, now_ts: int,
                    *, is_open: bool, hysteresis: float, preheat_temp: float | None) -> Decision:
-    """Open for preheat, a running event, the setback floor or a room's Eco temperature; closed otherwise."""
-    for reason in ("event", "event_no_sensor", "setback", "maintain"):
+    """Open for preheat, a running event, manual heating, the setback floor or a room's Eco temperature; closed otherwise."""
+    for reason in ("event", "event_no_sensor", "manual", "setback", "maintain"):
         hit = [n for n in needs if n.heat and n.reason == reason]
         if hit:
             return Decision(circuit, boiler, True, reason, ", ".join(n.room for n in hit), needs)

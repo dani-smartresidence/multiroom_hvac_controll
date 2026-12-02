@@ -891,6 +891,26 @@ async def test_maintain_temperature_between_meetings(env):
     assert portal.decisions["climate.sala_plen1"].reason == "idle"
 
 
+async def test_manual_heating_opens_the_circuit(env):
+    fake, portal, _, admin = env
+    await admin.post("/api/plant/rooms/camera_204", json={"circuit": "climate.sala_plen1", "temperature": "sensor.camera_101_temperature"})
+    await admin.post("/api/rooms/camera_204/maintain", json={"temperature": 14.0})
+    portal.schedules["camera_204"] = []
+    await fake.set_state("sensor.camera_101_temperature", "15.5", {"device_class": "temperature"})
+    await asyncio.sleep(0.1)
+    await portal.log_tick()
+    assert portal.decisions["climate.sala_plen1"].reason == "idle"
+    await admin.post("/api/rooms/camera_204/hold", json={"action": "start", "minutes": 60, "temperature": 21})
+    await asyncio.sleep(0.1)
+    assert portal.manual_target("camera_204") == 21
+    await portal.log_tick()
+    d = portal.decisions["climate.sala_plen1"]
+    assert d.open and d.reason == "manual" and d.detail == "camera_204"
+    await admin.post("/api/rooms/camera_204/hold", json={"action": "stop"})
+    await portal.log_tick()
+    assert portal.decisions["climate.sala_plen1"].reason == "idle"
+
+
 async def test_boiler_floors_from_the_admin_page(env):
     fake, portal, _, admin = env
     p = await (await admin.get("/api/plant")).json()
