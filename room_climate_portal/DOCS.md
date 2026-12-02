@@ -171,7 +171,7 @@ lista; dedesubt se caută, se alege etajul și se filtrează după PIN sau înc�
 Un clic pe o cameră o deschide (pe calculator în dreapta listei, pe telefon pe tot ecranul, cu **‹** sau
 butonul Înapoi ca să revii la listă), cu trei tab-uri:
 
-- **Încălzire**: temperatura, modul și presetul camerei și temperatura **Între întâlniri**.
+- **Încălzire**: temperatura, modul și presetul camerei și temperatura **Eco** (ținută între evenimente).
 - **Program**: următoarele evenimente din calendar, cu ținta și ora de preîncălzire, și minutele de
   preîncălzire ale camerei.
 - **Acces oaspeți**: codul QR și linkul, codurile (personalizat, ușor de citit, aleator nou), PIN-ul,
@@ -197,13 +197,13 @@ Tab-ul **Instalație** are trei sub-tab-uri:
   ei, decizia controlerului, testul și automatizările preluate.
 - **Camere și senzori**: tabelul de mai jos.
 - **Setări comune**: valorile din configurație (antiîngheț, histerezis, oprire anticipată…) explicate, și
-  ce oră de pornire folosesc paginile camerelor. Dacă antiîngheț-ul e peste 12 °C, sus apare un avertisment.
+  ce oră de pornire folosesc paginile camerelor. Camerele sub pragul de antiîngheț apar sus, cu roșu.
 
 **Camere și senzori** leagă fiecare cameră de circuitul care o încălzește, de robinetul ei
 (un switch pe distribuitor, dacă are) și de senzorul ei de temperatură. Valorile marcate *ghicit* vin din
 zona camerei: un switch `*_relay` devine robinetul, senzorul de temperatură al zonei devine senzorul.
 Alege o valoare ca s-o păstrezi, alege „–” ca să revii la ce a fost ghicit. **Încălzire** stabilește dacă
-o cameră urmează evenimentele din calendar, are nevoie doar de antiîngheț sau nu se încălzește deloc.
+o cameră urmează evenimentele din calendar, e ținută doar la Eco (fără evenimente) sau nu se încălzește deloc.
 
 Lista **Camere și senzori** arată pentru fiecare cameră doar numele, ținta de confort și temperatura de acum;
 **Setări** deschide legăturile ei. Implicit sunt afișate doar camerele de pe un circuit pornit; **Toate**,
@@ -276,11 +276,14 @@ Un circuit pornește pentru:
 | --- | --- |
 | Preîncălzire | De la ora estimată (secțiunea 10) până la eveniment, până ajunge camera la țintă |
 | Eveniment | Cât timp rulează un eveniment într-o cameră de pe circuit: sub țintă − `hysteresis` pornește, peste țintă + `hysteresis` se oprește. O cameră fără senzor se încălzește tot evenimentul. |
-| Antiîngheț | Orice cameră încălzită sub `frost_temp` (implicit 10 °C), până se încălzește cu 1 °C |
-| Între întâlniri | Camera e sub temperatura setată la Camere → Setările camerei → **Între întâlniri** (până o depășește cu `hysteresis`) |
+| Eco | Fără eveniment, camera e sub temperatura setată la Camere → Încălzire → **Eco** (până o depășește cu `hysteresis`) |
 
-Altfel se oprește, și comută cel mult o dată la `min_switch_minutes` (implicit 10; antiîngheț-ul nu
-așteaptă). Robinetul unei camere e deschis doar cât timp camera lui are nevoie de căldură.
+Altfel se oprește, și comută cel mult o dată la `min_switch_minutes` (implicit 10).
+
+**Antiîngheț = doar alertă.** `frost_temp` (implicit 10 °C) nu pornește nicio centrală. O cameră încălzită
+care scade sub el apare cu roșu (Camere: „Sub antiîngheț”, Instalație: banda roșie de sus, temperatura
+camerei) și primești o notificare, cel mult o dată la 6 ore pe cameră. Ca o cameră să fie ținută caldă
+între evenimente, setează-i **Eco**; fără Eco, între evenimente centrala nu pornește pentru ea. Robinetul unei camere e deschis doar cât timp camera lui are nevoie de căldură.
 
 ### Înainte să pui o centrală pe Activ
 
@@ -311,10 +314,10 @@ continuare.
 care preîncălzirea încă încape în `max_preheat_hours` (6 h), după timpul mort și viteza învățate (și
 prognoză). Minimul nu urcă niciodată cu mai mult de 1 °C peste `setback_temp`: dacă modelul cere mai mult,
 evenimentul nu încape oricum în `max_preheat_hours`, iar ținerea camerei aproape de confort ore în șir
-doar arde gaz. Mai departe de un eveniment se aplică doar antiîngheț-ul, deci camera se poate răci cât vrea.
+doar arde gaz. Mai departe de un eveniment se aplică doar Eco (dacă e setat), deci altfel camera se poate răci cât vrea.
 
 Viteza de încălzire se învață doar din rulările de preîncălzire, eveniment și test: o rulare în care
-circuitul a ținut camera la minim sau la antiîngheț nu e o rampă și nu intră în model. Dintre rulările vechi,
+circuitul a ținut camera la minim sau la Eco nu e o rampă și nu intră în model. Dintre rulările vechi,
 salvate înainte ca motivul deschiderii să fie reținut, sunt ignorate cele sub 0,25 °C/h (erau aproape toate de
 minim). O preîncălzire lentă, cu motivul salvat, intră în model: atât de repede se încălzește camera.
 Detaliile centralei (tab-ul Comandă pe telefon) arată minimul fiecărei camere.

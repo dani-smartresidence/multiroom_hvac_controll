@@ -78,14 +78,14 @@ configuration:
     name: Revino la setările camerei după evenimente
     description: Când se termină încălzirea pentru un eveniment (sau evenimentul e șters), termostatul revine la temperatura și modul alese în administrare.
   frost_temp:
-    name: Antiîngheț (°C)
-    description: Sub această temperatură, orice cameră încălzită pornește circuitul, chiar și fără eveniment.
+    name: Antiîngheț – alertă (°C)
+    description: O cameră încălzită sub această temperatură apare cu roșu în administrare și primești o notificare. Nu pornește centrala; temperatura ținută între evenimente se setează pe cameră, la Eco.
   hysteresis:
     name: Histerezis (°C)
     description: În timpul evenimentului, circuitul pornește sub țintă minus această valoare și se oprește peste țintă plus această valoare.
   min_switch_minutes:
     name: Minute între comutări
-    description: Cel mai scurt timp între două comutări ale aceluiași circuit (antiîngheț-ul nu așteaptă).
+    description: Cel mai scurt timp între două comutări ale aceluiași circuit.
   coast_drop:
     name: Scădere permisă la final (°C)
     description: Încălzirea se oprește înainte de finalul evenimentului cât timp camera pierde cel mult atâtea grade până la final.
@@ -96,7 +96,7 @@ configuration:
     description: Înaintea unui eveniment, camera nu e lăsată să coboare sub temperatura din care preîncălzirea ar dura mai mult de atât.
   setback_horizon_hours:
     name: Cu cât timp înainte se aplică minimul (ore)
-    description: Temperatura minimă de așteptare se aplică doar dacă următorul eveniment e în acest interval; altfel doar antiîngheț.
+    description: Temperatura minimă de așteptare se aplică doar dacă următorul eveniment e în acest interval; altfel doar Eco, dacă e setat pe cameră.
   late_margin_minutes:
     name: Toleranță la întârziere (minute)
     description: Dacă preîncălzirea ajunge la țintă cu mai mult de atât după începutul evenimentului, primești o notificare.

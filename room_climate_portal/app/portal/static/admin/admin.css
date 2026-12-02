@@ -495,3 +495,10 @@ svg.chart{width:100%;max-width:760px;height:auto;display:block}
   .bsec [data-save-floors],.bsec [data-save-takeover]{width:100%;padding:12px;font-size:15px;margin-top:6px}
   .bsec details summary{font-size:15px;padding:8px 0}
 }
+
+/* ---------- below frost_temp: an alert only, shown in red ---------- */
+.cold{color:var(--issue)!important}
+.rchip.cold{border-color:var(--issue);color:var(--issue)}
+.rchip.cold i{background:var(--issue-bar)}
+.alert.red{background:var(--issue-bg);border-color:color-mix(in srgb,var(--issue) 40%,transparent)}
+.alert.red .ricon{color:var(--issue)}

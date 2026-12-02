@@ -11,15 +11,17 @@ Once a minute each circuit is decided from its rooms:
 * preheat: from the estimated start (model.py) until the event, until the room is at its target;
 * event: while an event runs in a room on the circuit, hysteresis of ±``hysteresis`` around the target
   (no sensor: open for the whole event);
-* frost: any heated room below ``frost_temp`` opens the circuit until it is 1 °C above it;
+* eco: between events a room is kept at its Eco temperature (``maintain``, set per room on the admin page);
 * setback: before an event within ``setback_horizon_hours``, a room is kept above the lowest temperature
   from which preheating still fits in ``max_preheat_hours`` (model.setback_floor);
 * coast: heating stops ``coast`` minutes before an event ends, the time the room needs to lose
   ``coast_drop`` °C (model.coast_minutes), unless the room is already 1 °C under its target;
 * test: a scheduled experiment (A: heat until the room is ``rise`` °C warmer or ``max_hours`` pass,
-  then B: closed for ``cool_hours``) overrides everything but frost protection.
+  then B: closed for ``cool_hours``) overrides everything.
 
-A circuit is switched at most once every ``min_switch_minutes`` (frost protection excepted). Room valves
+``frost_temp`` no longer opens anything: a room below it is only shown in red and notified (core.py).
+
+A circuit is switched at most once every ``min_switch_minutes``. Room valves
 (parter relays) follow their room: open while that room needs heat, closed otherwise.
 
 The add-on publishes ``sensor.heating_controller_heartbeat`` every minute; the watchdog blueprint turns
@@ -82,14 +84,12 @@ def event_target(ev: dict, link: RoomLink) -> float:
 
 
 def room_need(link: RoomLink, temp: float | None, events: list[dict], now: datetime, *, is_open: bool,
-              hysteresis: float, frost_temp: float, coast_min: float = 0.0, floor: float | None = None,
+              hysteresis: float, coast_min: float = 0.0, floor: float | None = None,
               maintain: float | None = None) -> RoomNeed:
     """What one room asks of its circuit right now (preheat is decided per circuit). ``maintain`` is the
     temperature the admin wants kept between events in this room; the higher of it and ``floor`` wins."""
     if link.category == "none":
         return RoomNeed(link.room_id, False, "not_heated", temp)
-    if temp is not None and (temp < frost_temp or (is_open and temp < frost_temp + 1.0)):
-        return RoomNeed(link.room_id, True, "frost", temp, frost_temp)
     ev = running_event(events, now) if link.category == "event" else None
     if ev is None:
         keep, why = floor, "setback"
@@ -109,8 +109,8 @@ def room_need(link: RoomLink, temp: float | None, events: list[dict], now: datet
 
 def decide_circuit(circuit: str, boiler: str | None, needs: list[RoomNeed], estimate: dict | None, now_ts: int,
                    *, is_open: bool, hysteresis: float, preheat_temp: float | None) -> Decision:
-    """Open for preheat, a running event or frost; closed otherwise."""
-    for reason in ("frost", "event", "event_no_sensor", "setback", "maintain"):
+    """Open for preheat, a running event, the setback floor or a room's Eco temperature; closed otherwise."""
+    for reason in ("event", "event_no_sensor", "setback", "maintain"):
         hit = [n for n in needs if n.heat and n.reason == reason]
         if hit:
             return Decision(circuit, boiler, True, reason, ", ".join(n.room for n in hit), needs)

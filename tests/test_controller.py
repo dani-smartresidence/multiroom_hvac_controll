@@ -20,7 +20,7 @@ def event(start_h, end_h, target=21.0, target_set=False):
 
 def need(temp, events, is_open=False, category="event", comfort=None):
     link = RoomLink("sala", circuit="climate.sala_plen1", category=category, comfort=comfort)
-    return room_need(link, temp, events, NOW, is_open=is_open, hysteresis=0.3, frost_temp=10.0)
+    return room_need(link, temp, events, NOW, is_open=is_open, hysteresis=0.3)
 
 
 def test_room_need_during_event_hysteresis():
@@ -37,12 +37,12 @@ def test_room_need_target_comes_from_event_or_comfort():
     assert need(20.0, [event(10, 12, target=22.0, target_set=True)], comfort=19.0).heat  # the event's own target wins
 
 
-def test_room_need_frost_idle_and_not_heated():
-    assert need(9.5, []).reason == "frost" and need(9.5, []).heat
-    assert need(10.5, [], is_open=True).reason == "frost"  # keeps heating up to frost + 1 °C
-    assert not need(10.5, []).heat and need(10.5, []).reason == "idle"
+def test_room_need_cold_idle_and_not_heated():
+    # Frost protection only alerts now: a cold room with no event and no Eco asks for nothing.
+    assert not need(3.0, []).heat and need(3.0, []).reason == "idle"
+    assert not need(10.5, [], is_open=True).heat
     assert need(5.0, [event(10, 12)], category="none").reason == "not_heated"
-    assert need(15.0, [event(10, 12)], category="frost").reason == "idle"  # frost rooms ignore events
+    assert need(15.0, [event(10, 12)], category="frost").reason == "idle"  # "Doar Eco" rooms ignore events
     assert need(15.0, [event(11, 12)]).reason == "idle"  # event not started yet
 
 
@@ -66,9 +66,10 @@ def test_decide_preheat_window():
 
 
 def test_decide_priority_and_idle():
-    frost = need(9.0, [])
+    eco = room_need(RoomLink("x", circuit="climate.sala_plen1"), 15.0, [], NOW, is_open=False, hysteresis=0.3, maintain=17.0)
     ev = need(20.0, [event(10, 12)])
-    assert decide([ev, frost]).reason == "frost"
+    assert decide([eco, ev]).reason == "event"  # a running event comes before Eco
+    assert decide([eco]).reason == "maintain"
     assert decide([ev]).reason == "event" and decide([ev]).open
     d = decide([need(15.0, [])])
     assert not d.open and d.reason == "idle"
@@ -92,14 +93,14 @@ def test_control_store(tmp_path):
 def test_room_need_coast_and_setback():
     running = [event(10, 11)]  # ends at 11:00, NOW is 10:30
     link = RoomLink("sala", circuit="climate.sala_plen1")
-    n = room_need(link, 21.0, running, NOW, is_open=True, hysteresis=0.3, frost_temp=10.0, coast_min=40)
+    n = room_need(link, 21.0, running, NOW, is_open=True, hysteresis=0.3, coast_min=40)
     assert not n.heat and n.reason == "coast"
-    cold = room_need(link, 19.5, running, NOW, is_open=True, hysteresis=0.3, frost_temp=10.0, coast_min=40)
+    cold = room_need(link, 19.5, running, NOW, is_open=True, hysteresis=0.3, coast_min=40)
     assert cold.heat and cold.reason == "event"  # 1 °C under target: keeps heating
     later = [event(14, 16)]
-    s = room_need(link, 13.0, later, NOW, is_open=False, hysteresis=0.3, frost_temp=10.0, floor=14.0)
+    s = room_need(link, 13.0, later, NOW, is_open=False, hysteresis=0.3, floor=14.0)
     assert s.heat and s.reason == "setback" and s.floor == 14.0
-    assert not room_need(link, 14.5, later, NOW, is_open=False, hysteresis=0.3, frost_temp=10.0, floor=14.0).heat
+    assert not room_need(link, 14.5, later, NOW, is_open=False, hysteresis=0.3, floor=14.0).heat
     assert decide([s]).reason == "setback" and decide([s]).open
     assert decide([n]).reason == "coast" and not decide([n]).open
 
@@ -132,14 +133,14 @@ def test_experiment_notes(tmp_path):
 
 def test_room_need_maintain_between_meetings():
     link = RoomLink("sala", circuit="climate.sala_plen1")
-    n = room_need(link, 16.5, [], NOW, is_open=False, hysteresis=0.3, frost_temp=10.0, maintain=17.0)
+    n = room_need(link, 16.5, [], NOW, is_open=False, hysteresis=0.3, maintain=17.0)
     assert n.heat and n.reason == "maintain" and n.floor == 17.0
-    assert not room_need(link, 17.1, [], NOW, is_open=False, hysteresis=0.3, frost_temp=10.0, maintain=17.0).heat
-    assert room_need(link, 17.1, [], NOW, is_open=True, hysteresis=0.3, frost_temp=10.0, maintain=17.0).heat  # to 17.3
-    higher = room_need(link, 17.5, [event(14, 16)], NOW, is_open=False, hysteresis=0.3, frost_temp=10.0, floor=18.0, maintain=17.0)
+    assert not room_need(link, 17.1, [], NOW, is_open=False, hysteresis=0.3, maintain=17.0).heat
+    assert room_need(link, 17.1, [], NOW, is_open=True, hysteresis=0.3, maintain=17.0).heat  # to 17.3
+    higher = room_need(link, 17.5, [event(14, 16)], NOW, is_open=False, hysteresis=0.3, floor=18.0, maintain=17.0)
     assert higher.reason == "setback" and higher.floor == 18.0  # the higher of the two wins
-    during = room_need(link, 16.0, [event(10, 12, target=21.0)], NOW, is_open=False, hysteresis=0.3, frost_temp=10.0, maintain=17.0)
+    during = room_need(link, 16.0, [event(10, 12, target=21.0)], NOW, is_open=False, hysteresis=0.3, maintain=17.0)
     assert during.reason == "event"  # an event uses its own target
     assert decide([n]).reason == "maintain" and decide([n]).open
-    none = room_need(RoomLink("x", category="none"), 5.0, [], NOW, is_open=False, hysteresis=0.3, frost_temp=10.0, maintain=17.0)
+    none = room_need(RoomLink("x", category="none"), 5.0, [], NOW, is_open=False, hysteresis=0.3, maintain=17.0)
     assert none.reason == "not_heated"

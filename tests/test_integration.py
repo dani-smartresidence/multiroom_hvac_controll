@@ -845,3 +845,23 @@ async def test_boiler_floors_from_the_admin_page(env):
     assert (await admin.post("/api/plant/boilers/parter", json={"floors": ["mars"]})).status == 400
     assert (await admin.post("/api/plant/boilers/nope", json={"floors": []})).status == 404
     assert portal.audit.tail(1)[0]["action"] == "boiler_floors"
+
+
+async def test_frost_is_only_an_alert(env):
+    fake, portal, _, admin = env
+    await admin.post("/api/plant/rooms/camera_204", json={"circuit": "climate.sala_plen1", "temperature": "sensor.camera_101_temperature"})
+    portal.schedules["camera_204"] = []
+    await fake.set_state("sensor.camera_101_temperature", "4.0", {"device_class": "temperature"})
+    await asyncio.sleep(0.1)
+    await portal.log_tick()
+    assert not portal.decisions["climate.sala_plen1"].open  # below frost_temp, no Eco: nothing is switched
+    rows = {r["id"]: r for r in await (await admin.get("/api/rooms")).json()}
+    assert rows["camera_204"]["below_frost"] and rows["camera_204"]["room_temp"] == 4.0
+    plant = await (await admin.get("/api/plant")).json()
+    assert any(r["room_id"] == "camera_204" and r["below_frost"] for r in plant["rooms"])
+    assert any(a["action"] == "notify" and "antiîngheț" in a["new"] for a in portal.audit.tail(20))
+    # Eco is what keeps a room warm.
+    await admin.post("/api/rooms/camera_204/maintain", json={"temperature": 8.0})
+    await portal.log_tick()
+    d = portal.decisions["climate.sala_plen1"]
+    assert d.open and d.reason == "maintain"
