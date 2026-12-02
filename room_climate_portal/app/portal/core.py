@@ -1158,6 +1158,17 @@ class Portal:
         target = clamp_setpoint(room, value, attrs, FINE_STEP if admin else None)
         if not admin:
             self._check_rate(room_id, client)
+        elif self.holds.active(room_id):
+            # Manual heating runs: the admin's room setting is only saved, for when it ends.
+            saved = self.defaults.get(room_id) or {}
+            self.audit.write(room=room_id, action="default_temperature", old=saved.get("temperature"), new=target, client=client)
+            self.defaults.update(
+                room_id,
+                temperature=target,
+                hvac_mode=saved.get("hvac_mode") or (st.get("state") if st.get("state") in modes_of(attrs) else None),
+            )
+            self.broadcast(room_id, {"type": "room", "room": self.snapshot(room_id)})
+            return target
         old = attrs.get("temperature")
         data: dict = {"temperature": target}
         mode = None if admin else self._heat_mode(room)
@@ -1171,7 +1182,6 @@ class Portal:
                 room_id,
                 temperature=target,
                 hvac_mode=saved.get("hvac_mode") or (st.get("state") if st.get("state") in modes_of(attrs) else None),
-                preset_mode="",  # a manual setpoint replaces the preset on most thermostats
             )
         hold = self.holds.active(room_id)
         if hold:
@@ -1219,7 +1229,7 @@ class Portal:
                 return m
         return None
 
-    async def _apply_on(self, room: Room, target: float | None) -> float | None:
+    async def _apply_on(self, room: Room, target: float | None, step: float | None = None) -> float | None:
         """Switch heating on: heat mode if off, the Încălzire preset (home) when the thermostat has it,
         and the temperature if one was chosen (None = the preset's own temperature)."""
         st = self.states.get(room.climate or "") or {}
@@ -1238,7 +1248,7 @@ class Portal:
         if target is None:
             cur = attrs.get("temperature")
             target = float(cur) if isinstance(cur, (int, float)) and st.get("state") != "off" else self.options.default_target_temp
-        target = clamp_setpoint(room, target, attrs)
+        target = clamp_setpoint(room, target, attrs, step)
         data: dict = {"temperature": target}
         if mode:
             data["hvac_mode"] = mode
@@ -1273,10 +1283,14 @@ class Portal:
             if mode == "off":
                 await self.ha.call_service("climate", "set_hvac_mode", {"hvac_mode": "off"}, entity_id=room.climate)
             elif preset and preset != "none":
-                # The preset brings its own temperature (e.g. away), so only the mode and the preset are set.
+                # The preset first, then the saved temperature: the thermostat's own preset target
+                # (e.g. 16 °C for away) must not replace what was chosen on the admin page.
                 await self.ha.call_service("climate", "set_hvac_mode", {"hvac_mode": mode}, entity_id=room.climate)
                 await self.ha.call_service("climate", "set_preset_mode", {"preset_mode": preset}, entity_id=room.climate)
-                self.audit.write(room=room.id, action="restore_default", mode=mode, preset=preset, reason=reason, client="timer")
+                if isinstance(temp, (int, float)):
+                    temp = clamp_setpoint(room, temp, st.get("attributes") or {}, FINE_STEP)
+                    await self.ha.call_service("climate", "set_temperature", {"temperature": temp}, entity_id=room.climate)
+                self.audit.write(room=room.id, action="restore_default", new=temp, mode=mode, preset=preset, reason=reason, client="timer")
                 return
             else:
                 if preset == "none" and (st.get("attributes") or {}).get("preset_mode") not in (None, "none"):
@@ -1299,8 +1313,15 @@ class Portal:
             )
             self.audit.write(room=room.id, action="setback", new=self.options.setback_temp, reason=reason, client="timer")
 
-    async def hold_action(self, room_id: str, data: dict, client: str) -> dict:
+    async def hold_action(self, room_id: str, data: dict, client: str, admin: bool = False) -> dict:
+        """Manual heating from the room page, or from the admin page (``admin``: no rate limit, 0.1 °C steps)."""
         room = self.rooms[room_id]
+        step = FINE_STEP if admin else None
+
+        def check_rate() -> None:
+            if not admin:
+                self._check_rate(room_id, client)
+
         if not room.climate:
             raise HAError("no_climate", "room has no thermostat")
         now = datetime.now(self.tz)
@@ -1327,10 +1348,10 @@ class Portal:
             return self._default_end(room_id, start)
 
         if action == "start":
-            self._check_rate(room_id, client)
+            check_rate()
             end = end_from(now)
             chosen = data.get("temperature")
-            applied = await self._apply_on(room, float(chosen) if chosen is not None else None)
+            applied = await self._apply_on(room, float(chosen) if chosen is not None else None, step)
             target = applied if applied is not None else target_from(None)
             if active:
                 self.holds.remove(active["id"])
@@ -1350,7 +1371,7 @@ class Portal:
         elif action == "stop":
             if not active:
                 raise HoldError("no_active")
-            self._check_rate(room_id, client)
+            check_rate()
             self.holds.remove(active["id"])
             await self._apply_off(room, "stopped")
         elif action == "plan":
@@ -1360,9 +1381,19 @@ class Portal:
                 raise HoldError("too_far")
             self.holds.check_planned(room_id, start, end)
             st = self.states.get(room.climate) or {}
-            target = clamp_setpoint(room, target_from(data.get("temperature")), st.get("attributes") or {})
+            target = clamp_setpoint(room, target_from(data.get("temperature")), st.get("attributes") or {}, step)
             self.holds.add(room_id, start, end, target, "planned", False)
             self.audit.write(room=room_id, action="heating_planned", new=target, start=start.isoformat(), until=end.isoformat(), client=client)
+        elif action == "target":
+            # Admin page: change the temperature of the running manual heating, keeping its end.
+            if not admin:
+                raise HoldError("bad_action")
+            if not active:
+                raise HoldError("no_active")
+            target = await self._apply_on(room, float(data["temperature"]), step)
+            active["target"] = target
+            self.holds.save()
+            self.audit.write(room=room_id, action="heating_target", new=target, until=active["end"], client=client)
         elif action == "cancel":
             hold = next((h for h in self.holds.for_room(room_id) if h["id"] == data.get("id") and not h.get("active")), None)
             if not hold:
@@ -1520,9 +1551,17 @@ class Portal:
         attrs = st.get("attributes") or {}
         if preset not in (attrs.get("preset_modes") or []):
             raise ValueError("unsupported preset")
-        await self.ha.call_service("climate", "set_preset_mode", {"preset_mode": preset}, entity_id=room.climate)
-        self.audit.write(room=room_id, action="set_preset", old=attrs.get("preset_mode"), new=preset, client=client)
         saved = self.defaults.get(room_id) or {}
+        if self.holds.active(room_id):
+            # Manual heating runs: only saved, applied when it ends.
+            self.audit.write(room=room_id, action="default_preset", old=saved.get("preset_mode"), new=preset, client=client)
+        else:
+            await self.ha.call_service("climate", "set_preset_mode", {"preset_mode": preset}, entity_id=room.climate)
+            self.audit.write(room=room_id, action="set_preset", old=attrs.get("preset_mode"), new=preset, client=client)
+        if isinstance(saved.get("temperature"), (int, float)) and not self.holds.active(room_id):
+            # The room's saved temperature stays the target; the preset alone would bring its own.
+            temp = clamp_setpoint(room, saved["temperature"], attrs, FINE_STEP)
+            await self.ha.call_service("climate", "set_temperature", {"temperature": temp}, entity_id=room.climate)
         mode = saved.get("hvac_mode") or (st.get("state") if st.get("state") in modes_of(attrs) else None)
         self.defaults.update(room_id, preset_mode=preset, hvac_mode=mode)
         self.broadcast(room_id, {"type": "room", "room": self.snapshot(room_id)})

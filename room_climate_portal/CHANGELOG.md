@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.25.0
+- **Încălzire manuală din administrare**: în Camere → Încălzire, blocul **Încălzire manuală** face ce face
+  pagina camerei: alegi temperatura (pas 0,1 °C) și pornești pentru 1 h, 2 h, 4 h sau până la o oră.
+  Cât timp merge: schimbi temperatura, +30 min, +1 h, **Încheie** sau **Încheie la**. Poți și programa
+  perioade (cel mult 4, în următoarele 24 h). Sub el scrie ce face camera la final.
+- Blocul de dedesubt se numește **După evenimente și încălzire manuală**: setările la care revine camera.
+  Cât timp rulează o încălzire manuală, modificările lui doar se salvează și se aplică la final.
+- **Temperatura salvată are prioritate față de preset**: dacă o cameră are salvate un preset (de exemplu Eco)
+  și o temperatură, la revenire se trimite presetul și apoi temperatura. Înainte, termostatul aplica ținta
+  presetului lui (de exemplu 16 °C în loc de 14 °C la D01). O temperatură din administrare nu mai șterge
+  presetul salvat.
+
 ## 0.24.0
 - **„Între întâlniri” se numește acum Eco**: temperatura ținută într-o cameră între evenimente, setată pe fiecare
   cameră (Camere → Încălzire → Eco). Fără Eco, între evenimente centrala nu pornește pentru acea cameră.

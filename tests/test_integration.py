@@ -362,7 +362,7 @@ async def test_timer_end_restores_admin_settings(env):
     fake, portal, guest, admin = env
     await admin.post("/api/rooms/camera_102/temperature", json={"temperature": 19})
     row = await (await admin.post("/api/rooms/camera_102/mode", json={"hvac_mode": "heat"})).json()
-    assert row["default"] == {"hvac_mode": "heat", "temperature": 19, "preset_mode": ""}
+    assert row["default"] == {"hvac_mode": "heat", "temperature": 19}
     tok = portal.tokens.token_for("camera_102")
     await guest.post(f"/camera/api/{tok}/hold", json={"action": "start", "minutes": 60, "temperature": 23})
     await asyncio.sleep(0.1)
@@ -416,9 +416,72 @@ async def test_admin_preset_and_restore(env):
     await asyncio.sleep(0.1)
     assert fake.states["climate.camera_101_trv"]["attributes"]["preset_mode"] == "away"
     assert portal.audit.tail(1)[0]["preset"] == "away"
-    # A temperature set on the admin page replaces the remembered preset.
+    # A temperature set on the admin page is kept with the preset.
     row = await (await admin.post("/api/rooms/camera_101/temperature", json={"temperature": 20})).json()
-    assert row["default"]["preset_mode"] == "" and row["default"]["temperature"] == 20
+    assert row["default"]["preset_mode"] == "away" and row["default"]["temperature"] == 20
+
+
+async def test_restore_keeps_admin_temperature_over_preset(env):
+    """The away preset brings 16 °C on the thermostat; the room's saved temperature must win (D01: 14 instead of 16)."""
+    fake, portal, guest, admin = env
+    await admin.post("/api/rooms/camera_101/temperature", json={"temperature": 18.4})
+    row = await (await admin.post("/api/rooms/camera_101/preset", json={"preset_mode": "away"})).json()
+    assert row["default"]["temperature"] == 18.4 and row["default"]["preset_mode"] == "away"
+    await asyncio.sleep(0.1)
+    attrs = fake.states["climate.camera_101_trv"]["attributes"]
+    assert attrs["preset_mode"] == "away" and attrs["temperature"] == 18.4
+    portal.options.manual_end = "room_settings"
+    tok = portal.tokens.token_for("camera_101")
+    await guest.post(f"/camera/api/{tok}/hold", json={"action": "start", "minutes": 60, "temperature": 23})
+    _set_end(portal, "camera_101", -1)
+    await portal.process_holds()
+    await asyncio.sleep(0.1)
+    attrs = fake.states["climate.camera_101_trv"]["attributes"]
+    assert attrs["preset_mode"] == "away" and attrs["temperature"] == 18.4
+    assert portal.audit.tail(1)[0]["new"] == 18.4
+
+
+async def test_admin_manual_heating(env):
+    from datetime import datetime
+    fake, portal, guest, admin = env
+    await admin.post("/api/rooms/camera_102/temperature", json={"temperature": 18})
+    url = "/api/rooms/camera_102/hold"
+    r = await admin.post(url, json={"action": "start", "minutes": 60, "temperature": 21.3})
+    row = await r.json()
+    assert r.status == 200 and row["hold"]["active"] and row["hold"]["target"] == 21.3
+    assert row["hold_default_minutes"] == 120 and row["holds"][0]["active"]
+    await asyncio.sleep(0.1)
+    assert fake.states["climate.camera_102"]["attributes"]["temperature"] == 21.3
+    end = datetime.fromisoformat(row["hold"]["end"])
+    # No rate limit for staff: extend and change the temperature right away.
+    row = await (await admin.post(url, json={"action": "extend", "minutes": 30})).json()
+    assert (datetime.fromisoformat(row["hold"]["end"]) - end).total_seconds() == 30 * 60
+    row = await (await admin.post(url, json={"action": "target", "temperature": 22.4})).json()
+    assert row["hold"]["target"] == 22.4 and row["hold"]["end"] == portal.holds.active("camera_102")["end"]
+    await asyncio.sleep(0.1)
+    assert fake.states["climate.camera_102"]["attributes"]["temperature"] == 22.4
+    # While it runs, the room settings are only saved, for when it ends.
+    row = await (await admin.post("/api/rooms/camera_102/temperature", json={"temperature": 17.5})).json()
+    assert row["default"]["temperature"] == 17.5
+    await asyncio.sleep(0.1)
+    assert fake.states["climate.camera_102"]["attributes"]["temperature"] == 22.4
+    # Guests cannot use the admin-only action.
+    tok = portal.tokens.token_for("camera_102")
+    assert (await guest.post(f"/camera/api/{tok}/hold", json={"action": "target", "temperature": 25})).status == 400
+    r = await admin.post(url, json={"action": "until", "until": "99:00"})
+    assert r.status == 400 and "oră" in (await r.json())["error"]
+    row = await (await admin.post(url, json={"action": "stop"})).json()
+    assert row["hold"] is None
+    await asyncio.sleep(0.1)
+    assert fake.states["climate.camera_102"]["attributes"]["temperature"] == 17.5
+    # A planned period, then removed.
+    row = await (await admin.post(url, json={"action": "plan", "start": "23:00", "until": "23:45", "temperature": 20.2})).json()
+    planned = [h for h in row["holds"] if not h["active"]]
+    assert len(planned) == 1 and planned[0]["target"] == 20.2 and row["planned"] == 1
+    row = await (await admin.post(url, json={"action": "cancel", "id": planned[0]["id"]})).json()
+    assert row["holds"] == []
+    actions = [a["action"] for a in portal.audit.tail(20)]
+    assert "heating_target" in actions and "default_temperature" in actions
 
 
 async def test_guest_presets_and_no_off(env):

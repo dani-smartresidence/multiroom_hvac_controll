@@ -57,7 +57,7 @@
     var heating = isHeating(r) || !!r.circuit_on;
     if (r.category === "none") return { k: "off", text: "Nu se încălzește" };
     if (r.below_frost) return { k: "issue", text: frostText(r), frost: true };
-    if (r.hold) return { k: "heat", text: (r.hold.kind === "planned" ? "Perioadă planificată" : "Manual de la oaspeți") + " până la " + hm(r.hold.end) };
+    if (r.hold) return { k: "heat", text: (r.hold.kind === "planned" ? "Perioadă planificată" : "Încălzire manuală") + " până la " + hm(r.hold.end) };
     if (win === "during") return { k: heating ? "heat" : "idle", text: (heating ? "Încălzește · " : "La temperatură · ") + "eveniment acum: " + ev.summary };
     if (win === "preheat") return { k: "heat", text: "Preîncălzește pentru " + ev.summary + " (" + hm(ev.start) + ")" };
     if (heating) return { k: "heat", text: r.circuit_on && !isHeating(r) ? "Circuitul încălzește" : "Încălzește" };
@@ -267,12 +267,13 @@
   // ------------------------------------------------------------ tab: heating
   var PENDING = {}, TIMERS = {};
   function heatTab(r) {
-    return '<section class="psec">' + climateBlock(r) + "</section>" + '<section class="psec">' + maintainBlock(r) + "</section>" +
+    return '<section class="psec">' + manualBlock(r) + "</section>" +
+      '<section class="psec">' + climateBlock(r) + "</section>" + '<section class="psec">' + maintainBlock(r) + "</section>" +
       '<p class="p-foot">Centrala, circuitul și senzorul camerei se aleg în <a href="#plant">Instalație → Camere</a>.</p>';
   }
   // The room's saved settings: what the controls change, applied now and restored after events/timers.
   function climateBlock(r) {
-    var head = '<h3 class="plbl">Temperatura camerei</h3>';
+    var head = '<h3 class="plbl">După evenimente și încălzire manuală</h3>';
     if (!r.climate || !r.available) return head + '<p class="after">' + (r.climate ? "Termostat indisponibil." : "Camera nu are termostat propriu; temperatura o ține circuitul centralei.") + "</p>";
     var d = r.default || {};
     var saved = !!d.hvac_mode;
@@ -296,13 +297,160 @@
       }).join("") + "</select></label>";
     }
     var ecoEnd = r.manual_end === "eco" && presets.indexOf(r.eco_preset) !== -1;
-    var note = saved ? "Salvat. Revine după evenimentele din calendar" + (ecoEnd ? "; încălzirea manuală a oaspeților se încheie pe Eco." : " și după timere.") :
+    var note = saved ? "Salvat. Camera revine la aceste setări la finalul evenimentelor din calendar" +
+        (ecoEnd ? "; încălzirea manuală se încheie pe presetul Eco al termostatului." : " și al încălzirii manuale.") :
       "Nesalvat încă: arată valorile de acum. După evenimente: " + (r.fallback === "setback" ? "coboară la " + num(r.setback_temp) + " °C" : "oprit") + ".";
-    var differs = saved && (d.hvac_mode !== r.hvac_mode || (d.preset_mode && d.preset_mode !== (r.preset_mode || "none")) ||
-      (!d.preset_mode && d.hvac_mode !== "off" && d.temperature != null && r.target != null && Math.abs(d.temperature - r.target) > 0.01));
+    if (saved && r.hold) note += " Încălzirea manuală rulează acum: modificările de aici se aplică la final.";
+    var differs = !r.hold && saved && (d.hvac_mode !== r.hvac_mode || (d.preset_mode && d.preset_mode !== (r.preset_mode || "none")) ||
+      (d.hvac_mode !== "off" && d.temperature != null && r.target != null && Math.abs(d.temperature - r.target) > 0.01));
     if (differs) note += ' <span class="diff">Termostatul are acum alte valori' + (r.hold ? " (încălzire de la oaspeți)" : "") + ".</span>";
     return head + stepper + (sel ? '<div class="fields">' + sel + "</div>" : "") + '<p class="after">' + note + "</p>";
   }
+  // Manual heating, as on the room page: on now for a while (or until an hour), or planned for later.
+  var HSTART = {}, HPEND = {}, HTIMERS = {}, PLAN_OPEN = {}, HBUSY = {};
+  function dur(m) { return m % 60 ? (m >= 60 ? Math.floor(m / 60) + " h " : "") + (m % 60) + " min" : m / 60 + " h"; }
+  function leftText(ms) {
+    var m = Math.max(0, Math.round(ms / 60000));
+    return "încă " + (m >= 60 ? Math.floor(m / 60) + " h" + (m % 60 ? " " + (m % 60) + " min" : "") : m + " min");
+  }
+  function hhmmIn(d) { return new Date(d).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", hour12: false, timeZone: TZ }); }
+  function startTemp(r) {
+    if (HSTART[r.id] != null) return HSTART[r.id];
+    return r.hvac_mode !== "off" && r.target != null ? r.target : (r.default_target_temp || 21);
+  }
+  // What happens when the manual heating ends.
+  function endText(r) {
+    var d = r.default || {};
+    if (r.manual_end === "eco" && (r.preset_modes || []).indexOf(r.eco_preset) !== -1) return "trece pe presetul Eco al termostatului";
+    if (d.hvac_mode) {
+      if (d.hvac_mode === "off") return "termostatul se oprește";
+      return "revine la " + [MODE_LABEL[d.hvac_mode] || d.hvac_mode, d.preset_mode && d.preset_mode !== "none" ? "preset " + presetLabel(d.preset_mode) : "",
+        d.temperature != null ? num(d.temperature) + " °C" : ""].filter(Boolean).join(" · ");
+    }
+    return r.fallback === "setback" ? "coboară la " + num(r.setback_temp) + " °C" : "termostatul se oprește";
+  }
+  function hstep(attr, id, v, lo, hi, pending) {
+    return '<div class="stepper' + (pending ? " pending" : "") + '">' +
+      '<button type="button" ' + attr + '="' + esc(id) + '" data-dir="-1"' + (v <= lo ? " disabled" : "") + ' aria-label="Mai puțin">−</button>' +
+      "<b>" + num(v) + " °C</b>" +
+      '<button type="button" ' + attr + '="' + esc(id) + '" data-dir="1"' + (v >= hi ? " disabled" : "") + ' aria-label="Mai mult">+</button></div>';
+  }
+  function manualBlock(r) {
+    var head = '<h3 class="plbl">Încălzire manuală</h3>';
+    if (!r.climate || !r.available) return head + '<p class="after">' + (r.climate ? "Termostat indisponibil." : "Camera nu are termostat propriu.") + "</p>";
+    var h = r.hold, id = esc(r.id), dis = HBUSY[r.id] ? " disabled" : "", out;
+    if (h) {
+      var t = HPEND[r.id] != null ? HPEND[r.id] : (r.target != null ? r.target : h.target);
+      out = '<div class="hold on"><span class="ricon">' + FLAME + "</span><div><b>" +
+          (h.kind === "planned" ? "Perioadă programată" : "Încălzire pornită") + " · " + num(t) + " °C</b>" +
+          "<small>Se încheie la <b>" + hm(h.end) + "</b> · " + leftText(new Date(h.end) - Date.now()) + "</small></div></div>" +
+        hstep("data-htemp", r.id, t, r.set_min, r.set_max, HPEND[r.id] != null) +
+        '<div class="hbtns"><button type="button" data-hold="extend" data-min="30" data-room="' + id + '"' + dis + ">+30 min</button>" +
+          '<button type="button" data-hold="extend" data-min="60" data-room="' + id + '"' + dis + ">+1 h</button>" +
+          '<button type="button" class="stop" data-hold="stop" data-room="' + id + '"' + dis + ">Încheie</button></div>" +
+        '<div class="huntil"><label>Încheie la <input type="time" data-until="' + id + '" value="' + hhmmIn(h.end) + '"></label>' +
+          '<button type="button" class="small" data-hold="until" data-room="' + id + '"' + dis + ">Setează</button></div>";
+    } else {
+      var d = r.hold_default_minutes || 120, v = startTemp(r);
+      var opts = [60, d, d * 2].filter(function (m, i, a) { return a.indexOf(m) === i && m <= (r.hold_max_hours || 12) * 60; }).sort(function (a, b) { return a - b; });
+      out = '<p class="after">Pornește încălzirea la temperatura aleasă. Se încheie singură după ' + dur(d) + ", dacă nu alegi altceva.</p>" +
+        hstep("data-hstart", r.id, v, r.set_min, r.set_max, false) +
+        '<div class="hbtns">' + opts.map(function (m) {
+          return '<button type="button" data-hold="start" data-min="' + m + '" data-room="' + id + '"' + (m === d ? ' class="pri"' : "") + dis + ">" + dur(m) + "</button>";
+        }).join("") + "</div>" +
+        '<div class="huntil"><label>Sau până la <input type="time" data-until="' + id + '" value="' + hhmmIn(Date.now() + d * 60000) + '"></label>' +
+          '<button type="button" class="small" data-hold="start-until" data-room="' + id + '"' + dis + ">Pornește</button></div>";
+    }
+    var planned = (r.holds || []).filter(function (x) { return !x.active; });
+    out += planned.map(function (p) {
+      return '<div class="plan"><span>' + esc(cap(when2(p.start))) + " – " + hm(p.end) + " · " + num(p.target) + " °C</span>" +
+        '<button type="button" class="small" data-hold="cancel" data-id="' + esc(p.id) + '" data-room="' + id + '"' + dis + ">Șterge</button></div>";
+    }).join("");
+    if (PLAN_OPEN[r.id]) {
+      var s0 = new Date(Math.ceil((Date.now() + 3600000) / 1800000) * 1800000);
+      out += '<form class="planf" data-plan="' + id + '"><label>De la <input type="time" name="start" required value="' + hhmmIn(s0) + '"></label>' +
+        '<label>Până la <input type="time" name="end" required value="' + hhmmIn(s0.getTime() + (r.hold_default_minutes || 120) * 60000) + '"></label>' +
+        '<label>Temperatură <input type="number" name="temp" required step="0.1" min="' + r.set_min + '" max="' + r.set_max + '" value="' + startTemp(r) + '"> °C</label>' +
+        '<div class="btns"><button type="submit" class="small primary"' + dis + '>Programează</button><button type="button" class="small" data-plan-close="' + id + '">Renunță</button></div></form>';
+    } else if (planned.length < 4) {
+      out += '<button type="button" class="linkbtn" data-plan-open="' + id + '">+ Programează o perioadă</button>';
+    }
+    return head + out + '<p class="after">La final, dacă nu urmează un eveniment, ' + esc(endText(r)) + ".</p>";
+  }
+  function holdSend(id, body, ok) {
+    var r = roomById(id);
+    HBUSY[id] = true;
+    renderRooms(id);
+    return sendRoom(id, "hold", body).then(function (row) {
+      delete HBUSY[id];
+      replaceRoom(row);
+      flash(row.name + ": " + ok(row));
+      return row;
+    }).catch(function (e) {
+      delete HBUSY[id];
+      renderRooms(id);
+      flash((r ? r.name : id) + ": " + e.message);
+    });
+  }
+  function untilValue(id) {
+    var el = document.querySelector('#room-panel input[data-until="' + (window.CSS && CSS.escape ? CSS.escape(id) : id) + '"]');
+    return el ? el.value : "";
+  }
+  function holdClick(b) {
+    var id = b.getAttribute("data-room"), act = b.getAttribute("data-hold"), r = roomById(id);
+    if (!r) return;
+    var min = parseInt(b.getAttribute("data-min"), 10);
+    if (act === "start") return holdSend(id, { action: "start", minutes: min, temperature: startTemp(r) }, function (row) {
+      delete HSTART[id]; return "încălzire pornită până la " + hm(row.hold.end);
+    });
+    if (act === "start-until") {
+      if (!untilValue(id)) return flash("Alege o oră validă.");
+      return holdSend(id, { action: "start", until: untilValue(id), temperature: startTemp(r) }, function (row) {
+        delete HSTART[id]; return "încălzire pornită până la " + hm(row.hold.end);
+      });
+    }
+    if (act === "extend") return holdSend(id, { action: "extend", minutes: min }, function (row) { return "se încheie la " + hm(row.hold.end); });
+    if (act === "until") {
+      if (!untilValue(id)) return flash("Alege o oră validă.");
+      return holdSend(id, { action: "until", until: untilValue(id) }, function (row) { return "se încheie la " + hm(row.hold.end); });
+    }
+    if (act === "stop") return holdSend(id, { action: "stop" }, function (row) { return "încălzirea manuală s-a încheiat; " + endText(row); });
+    if (act === "cancel") return holdSend(id, { action: "cancel", id: b.getAttribute("data-id") }, function () { return "perioada a fost ștearsă"; });
+  }
+  function stepHold(id, dir, running) {
+    var r = roomById(id);
+    if (!r) return;
+    if (!running) {
+      HSTART[id] = Math.min(r.set_max, Math.max(r.set_min, Math.round((startTemp(r) + dir * 0.1) * 10) / 10));
+      return renderRooms(id);
+    }
+    var base = HPEND[id] != null ? HPEND[id] : (r.target != null ? r.target : r.hold.target);
+    HPEND[id] = Math.min(r.set_max, Math.max(r.set_min, Math.round((base + dir * 0.1) * 10) / 10));
+    renderRooms(id);
+    clearTimeout(HTIMERS[id]);
+    HTIMERS[id] = setTimeout(function () {
+      var value = HPEND[id];
+      sendRoom(id, "hold", { action: "target", temperature: value }).then(function (row) {
+        if (HPEND[id] === value) delete HPEND[id];
+        replaceRoom(row);
+        flash(row.name + ": încălzire manuală la " + num(value) + " °C");
+      }).catch(function (e) {
+        delete HPEND[id];
+        renderRooms(id);
+        flash((r ? r.name : id) + ": " + e.message);
+      });
+    }, 700);
+  }
+  document.addEventListener("submit", function (ev) {
+    var f = ev.target.closest("form[data-plan]");
+    if (!f) return;
+    ev.preventDefault();
+    var id = f.getAttribute("data-plan");
+    var body = { action: "plan", start: f.elements.start.value, until: f.elements.end.value, temperature: Number(f.elements.temp.value) };
+    if (!body.start || !body.until) return flash("Alege o oră validă.");
+    holdSend(id, body, function () { PLAN_OPEN[id] = false; return "perioadă programată " + body.start + "–" + body.until; });
+  });
+
   function stepTemp(id, dir) {
     var r = roomById(id);
     if (!r) return;
@@ -532,11 +680,14 @@
       case "heating_until": return "Încălzirea manuală se oprește acum la " + hm(a.until);
       case "heating_planned": return "Planificat " + hm(a.start) + "–" + hm(a.until) + ", " + num(a.new) + " °C";
       case "heating_plan_cancelled": return "Perioadă planificată ștearsă";
+      case "heating_target": return "Încălzire manuală la " + num(a.new) + " °C, până la " + hm(a.until);
+      case "default_temperature": return "Setările camerei: " + num(a.old) + " → " + num(a.new) + " °C (după încălzirea manuală)";
+      case "default_preset": return "Setările camerei: preset " + esc(presetLabel(a.old || "none")) + " → " + esc(presetLabel(a.new || "none")) + " (după încălzirea manuală)";
       case "heating_off": return "Încălzire oprită (" + esc(reason(a.reason)) + ")";
       case "setback": return "Coborâtă la " + num(a.new) + " °C (" + esc(reason(a.reason)) + ")";
       case "hold_end_eco": return "Încălzire manuală încheiată → Eco (" + esc(a.new) + ")";
       case "restore_default": return "Înapoi la setările camerei: " + esc(MODE_LABEL[a.mode] || a.mode) +
-        (a.preset ? " · preset " + esc(presetLabel(a.preset)) : (a.mode !== "off" && a.new != null ? " " + num(a.new) + " °C" : "")) + " (" + esc(reason(a.reason)) + ")";
+        (a.preset ? " · preset " + esc(presetLabel(a.preset)) : "") + (a.mode !== "off" && a.new != null ? " " + num(a.new) + " °C" : "") + " (" + esc(reason(a.reason)) + ")";
       case "hold_end_kept_for_event": return "Încălzire manuală încheiată, rămâne pornită pentru eveniment";
       case "control": return "Controler: " + esc(a.entity) + " → " + esc(a.new) + " (" + esc(reason(a.reason)) + (a.detail ? ", " + esc(a.detail) : "") + ")";
       case "control_mode": return "Comandă încălzire " + esc(modeName(a.old)) + " → " + esc(modeName(a.new)) +
@@ -660,6 +811,16 @@
     if (mb2) return stepMaintain(mb2.getAttribute("data-maint"), parseInt(mb2.getAttribute("data-dir"), 10));
     var mo = ev.target.closest("button[data-maint-off]");
     if (mo) { var moid = mo.getAttribute("data-maint-off"); clearTimeout(MTIMERS[moid]); MPEND[moid] = null; renderRooms(moid); return saveMaintain(moid, null); }
+    var hb = ev.target.closest("button[data-hold]");
+    if (hb) return holdClick(hb);
+    var hs = ev.target.closest("button[data-hstart]");
+    if (hs) return stepHold(hs.getAttribute("data-hstart"), parseInt(hs.getAttribute("data-dir"), 10), false);
+    var ht = ev.target.closest("button[data-htemp]");
+    if (ht) return stepHold(ht.getAttribute("data-htemp"), parseInt(ht.getAttribute("data-dir"), 10), true);
+    var po = ev.target.closest("[data-plan-open]");
+    if (po) { PLAN_OPEN[po.getAttribute("data-plan-open")] = true; return renderRooms(po.getAttribute("data-plan-open")); }
+    var pc = ev.target.closest("[data-plan-close]");
+    if (pc) { PLAN_OPEN[pc.getAttribute("data-plan-close")] = false; return renderRooms(pc.getAttribute("data-plan-close")); }
     var tb = ev.target.closest("button[data-temp]");
     if (tb) return stepTemp(tb.getAttribute("data-temp"), parseInt(tb.getAttribute("data-dir"), 10));
     if (ev.target.id === "clear") {
