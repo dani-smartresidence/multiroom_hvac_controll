@@ -131,13 +131,18 @@ Camerele fără eveniment în calendar se pot încălzi și din pagina camerei:
   durează cel mult `hold_max_hours` (12 h).
 - **Planifică o perioadă**: de la–până la, în următoarele 24 h, cu temperatura ei (cel mult 4 pe cameră).
   Pornește și se oprește singură și apare pe pagina Program.
+- Același bloc, **Încălzire manuală**, există și în administrare (Camere → camera → Încălzire), cu pasul
+  0,1 °C și fără limita de modificări a oaspeților; acolo poți schimba și temperatura unei încălziri pornite.
 - La final, termostatul revine la **setările camerei din administrare** (vezi mai jos). Dacă în acel
   moment camera are un eveniment în preîncălzire sau în desfășurare, nu se schimbă nimic, ca evenimentul
   să-și păstreze încălzirea.
 
 ### Setările camerei (administrare)
 
-Temperatura și modul setate pentru o cameră în administrare sunt ținute minte ca setările camerei. Când
+Temperatura, modul și presetul setate pentru o cameră în administrare (blocul **După evenimente și încălzire
+manuală**) sunt ținute minte ca setările camerei. Cu preset și temperatură, la revenire se trimite întâi
+presetul, apoi temperatura, așa că temperatura aleasă aici câștigă față de ținta presetului din termostat.
+Cât timp rulează o încălzire manuală, modificările de aici doar se salvează. Când
 se termină o perioadă manuală, o perioadă planificată sau un eveniment din calendar (sau un eveniment e
 șters în timp ce rulează), termostatul revine la ele, de exemplu *Oprit* sau *Încălzire 18 °C*. Camerele
 pe care nu le-ai setat sunt oprite (`hold_end_action: off`) sau puse la `setback_temp`
@@ -171,7 +176,8 @@ lista; dedesubt se caută, se alege etajul și se filtrează după PIN sau înc�
 Un clic pe o cameră o deschide (pe calculator în dreapta listei, pe telefon pe tot ecranul, cu **‹** sau
 butonul Înapoi ca să revii la listă), cu trei tab-uri:
 
-- **Încălzire**: temperatura, modul și presetul camerei și temperatura **Eco** (ținută între evenimente).
+- **Încălzire**: **Încălzire manuală** (pornește acum sau programează), setările la care revine camera
+  după evenimente și încălzire manuală (temperatură, mod, preset) și temperatura **Eco** (ținută între evenimente).
 - **Program**: următoarele evenimente din calendar, cu ținta și ora de preîncălzire, și minutele de
   preîncălzire ale camerei.
 - **Acces oaspeți**: codul QR și linkul, codurile (personalizat, ușor de citit, aleator nou), PIN-ul,

@@ -147,6 +147,22 @@ code,.mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12p
 select.mode{font:inherit;font-size:14px;padding:8px 10px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink)}
 .after{margin:0;font-size:13px;color:var(--muted)}
 .wide-btn{align-self:flex-start}
+/* manual heating in the room panel */
+.hold{display:flex;gap:12px;align-items:center}
+.hold b{display:block}.hold small{display:block;color:var(--muted);font-size:13px;margin-top:2px}
+.hold.on .ricon{background:var(--heat-bg);color:var(--heat)}
+.hold.on b{color:var(--heat)}.hold.on small b{display:inline;color:var(--ink)}
+.hbtns{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.hbtns button.pri{background:var(--accent);border-color:var(--accent);color:#fff}
+.hbtns button.stop{color:var(--heat)}
+.hbtns button:disabled,.huntil button:disabled{opacity:.5;cursor:default}
+.huntil{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.huntil label,.planf label{display:flex;gap:8px;align-items:center;font-size:13px;color:var(--muted)}
+.huntil input,.planf input{font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:8px;padding:6px 8px}
+.planf input[type=number]{width:72px}
+.plan{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 10px;border:1px solid var(--line);border-radius:10px;font-size:13px}
+.planf{display:flex;flex-wrap:wrap;gap:10px;align-items:center;padding:10px;border:1px dashed var(--line);border-radius:10px}
+.linkbtn{align-self:flex-start;border:0;background:none;padding:2px 0;color:var(--accent)}
 .p-foot{margin:12px 0 0;font-size:12px;color:var(--muted)}
 .evs{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
 .ev{display:grid;grid-template-columns:64px minmax(0,1fr);gap:12px;align-items:center;padding:10px;border-radius:12px;background:var(--soft)}
@@ -265,6 +281,7 @@ label.pline{cursor:pointer}
   .stepper button{width:52px;height:52px;font-size:24px}
   .stepper b{font-size:26px}
   .wide-btn{align-self:stretch;padding:12px}
+  .hbtns button{padding:12px}
   select.mode{font-size:16px;padding:11px 10px}
   .p-qr{flex-direction:column;text-align:center}
   .qr{width:180px;height:180px}

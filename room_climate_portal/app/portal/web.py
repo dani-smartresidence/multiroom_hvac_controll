@@ -22,6 +22,14 @@ from .topology import TopologyError, is_circuit_open, room_temperature
 
 _LOGGER = logging.getLogger(__name__)
 STATIC = Path(__file__).parent / "static"
+# Manual heating errors, as the admin page shows them.
+HOLD_ERRORS = {
+    "bad_time": "Alege o oră validă.", "too_long": "Prea lung: încălzirea manuală are o limită de ore.",
+    "end_before_start": "Ora de sfârșit trebuie să fie după ora de început.", "too_short": "Durata minimă este 5 minute.",
+    "overlap": "Se suprapune cu o altă perioadă programată.", "too_many": "Sunt deja prea multe perioade programate.",
+    "too_far": "Poți programa doar în următoarele 24 de ore.", "no_active": "Încălzirea manuală nu mai este pornită.",
+    "not_found": "Perioada nu mai există.",
+}
 
 
 def _asset_version() -> str:
@@ -379,6 +387,10 @@ def build_admin_app(portal: Portal) -> web.Application:
             "readable_codes": portal.tokens.readable,
             "hold": next((h for h in snap["holds"] if h["active"]), None),
             "planned": len([h for h in snap["holds"] if not h["active"]]),
+            "holds": snap["holds"],
+            "hold_default_minutes": snap["hold_default_minutes"],
+            "hold_max_hours": snap["hold_max_hours"],
+            "default_target_temp": portal.options.default_target_temp,
             "default": portal.defaults.get(rid),
             "maintain_temp": portal.maintain_temp(rid),
             "room_temp": room_temp,
@@ -519,6 +531,21 @@ def build_admin_app(portal: Portal) -> web.Application:
             return _json({"error": "Camera nu are termostat"}, 400)
         except ValueError:
             return _json({"error": "Termostatul nu are acest preset"}, 400)
+        except HAError as err:
+            return _json({"error": f"Home Assistant: {err.message}"}, 502)
+        await asyncio.sleep(0.3)
+        return _json(room_row(rid))
+
+    @routes.post("/api/rooms/{room_id}/hold")
+    async def admin_hold(request):
+        rid = get_room(request)
+        data = await admin_body(request)
+        try:
+            await portal.hold_action(rid, data, "admin", admin=True)
+        except HoldError as err:
+            return _json({"error": HOLD_ERRORS.get(str(err), "Nu s-a putut salva.")}, 400)
+        except (TypeError, ValueError, KeyError):
+            return _json({"error": "Valoare invalidă"}, 400)
         except HAError as err:
             return _json({"error": f"Home Assistant: {err.message}"}, 502)
         await asyncio.sleep(0.3)
