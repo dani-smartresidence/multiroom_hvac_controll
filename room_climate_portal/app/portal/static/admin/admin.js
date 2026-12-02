@@ -660,7 +660,7 @@
     event_end: "sfârșit de eveniment", event_removed: "eveniment șters", timer: "timer", stopped: "oprit", preheat: "preîncălzire",
     preheat_warm: "cald înainte de eveniment", event: "eveniment", event_no_sensor: "eveniment fără senzor", frost: "antiîngheț",
     setback: "temperatura minimă de așteptare", coast: "oprire anticipată", test_a: "test A", test_b: "test B", idle: "nimic de încălzit",
-    automation_on: "o automatizare preluată a fost repornită", maintain: "Eco"
+    automation_on: "o automatizare preluată a fost repornită", maintain: "Eco", manual: "încălzire manuală"
   };
   var FIELD = { boiler: "centrală", circuit: "circuit", valve: "robinet", temperature: "senzor", category: "încălzire", comfort: "confort" };
   function reason(r) { return REASON[r] || String(r || "").replace(/_/g, " "); }

@@ -36,7 +36,7 @@ FORECAST_REFRESH_S = 1800
 SWITCH_CONFIRM_S = 300
 MAINTAIN_MIN, MAINTAIN_MAX = 5.0, 25.0
 REASON_RO = {"preheat": "preîncălzire", "event": "eveniment", "event_no_sensor": "eveniment fără senzor", "setback": "temperatura minimă",
-             "maintain": "temperatura între întâlniri",
+             "maintain": "Eco", "manual": "încălzire manuală",
              "coast": "oprire anticipată"}
 MAX_LEAD_MINUTES = 600
 DEFAULT_LEAD_MINUTES = 120
@@ -458,7 +458,20 @@ class Portal:
                                       MAINTAIN_MIN, opts.max_preheat_hours, opts.setback_temp)
         maintain = self.maintain_temp(link.room_id) if link.category != "none" else None
         return room_need(link, temp, events, now_dt, is_open=is_open, hysteresis=opts.hysteresis,
-                         coast_min=coast, floor=floor, maintain=maintain)
+                         coast_min=coast, floor=floor, maintain=maintain, manual=self.manual_target(link.room_id))
+
+    def manual_target(self, room_id: str) -> float | None:
+        """Target of the manual heating running in a room: what its thermostat shows (a guest preset may have
+        changed it since), else the one it was started with."""
+        hold = self.holds.active(room_id)
+        if not hold:
+            return None
+        room = self.rooms.get(room_id)
+        st = self.states.get(room.climate or "") or {} if room else {}
+        target = (st.get("attributes") or {}).get("temperature")
+        if st.get("state") not in (None, "off", "unavailable", "unknown") and isinstance(target, (int, float)):
+            return float(target)
+        return float(hold["target"])
 
     def maintain_temp(self, room_id: str) -> float | None:
         """Eco: the temperature kept in the room between events (Camere → Încălzire → Eco)."""
@@ -487,7 +500,7 @@ class Portal:
         if not active:
             self.control.finish_experiment(circuit, exp, "aborted: boiler not active")
             return d
-        if d.reason in ("preheat", "event", "event_no_sensor", "setback", "maintain", "coast"):
+        if d.reason in ("preheat", "event", "event_no_sensor", "manual", "setback", "maintain", "coast"):
             self.control.finish_experiment(circuit, exp, f"aborted: {d.reason.replace('_', ' ')}")
             asyncio.create_task(self._notify(f"test_{circuit}", "Test de încălzire oprit",
                                              f"Testul pe {circuit} s-a oprit: circuitul e necesar ({REASON_RO.get(d.reason, d.reason)})."))
