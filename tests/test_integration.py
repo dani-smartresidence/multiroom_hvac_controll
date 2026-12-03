@@ -536,7 +536,7 @@ async def test_view_only_room(env):
     row = await (await admin.post("/api/rooms/camera_101/view_only", json={"view_only": True})).json()
     assert row["view_only"] is True
     data = await (await guest.get(f"/camera/api/{tok}")).json()
-    assert data["view_only"] is True and data["climate"]["current"] == 20.1  # status still visible
+    assert data["view_only"] is True and data["climate"]["current"] == 17.0  # status still visible (the room's sensor)
     for path, body in (("setpoint", {"temperature": 22}), ("preset", {"preset": "heat"}),
                        ("hold", {"action": "start"}), ("mode", {"hvac_mode": "heat"})):
         r = await guest.post(f"/camera/api/{tok}/{path}", json=body)
@@ -766,6 +766,37 @@ async def test_control_shadow_then_active(env):
     assert portal.control.boiler("sala_plen")["mode"] == "shadow"
     assert (await admin.post("/api/control/boilers/nope", json={"mode": "active"})).status == 404
     assert (await admin.post("/api/control/boilers/sala_plen", json={"mode": "maybe"})).status == 400
+
+
+async def test_active_boiler_sets_the_event_target_on_the_thermostat(env):
+    fake, portal, guest, admin = env
+    await admin.post("/api/plant/rooms/camera_204", json={"circuit": "climate.sala_plen1", "temperature": "sensor.camera_101_temperature",
+                                                          "valve": "switch.camera_101_relay"})
+    await admin.post("/api/rooms/camera_204/temperature", json={"temperature": 16})  # room settings: 16 (like Eco)
+    await asyncio.sleep(0.1)
+    # Shadow mode: the add-on leaves the thermostat alone.
+    await portal.process_holds()
+    assert fake.states["climate.camera_204"]["attributes"]["temperature"] == 16
+    await admin.post("/api/control/boilers/sala_plen", json={"mode": "active"})
+    await fake.set_state("climate.camera_204", "heat", dict(fake.states["climate.camera_204"]["attributes"], hvac_action="idle"))
+    await asyncio.sleep(0.1)
+    await portal.log_tick()
+    await asyncio.sleep(0.2)
+    # camera_204's first event (target 22) is preheating: the thermostat shows its target.
+    await portal.process_holds()
+    await asyncio.sleep(0.1)
+    assert fake.states["climate.camera_204"]["attributes"]["temperature"] == 22
+    assert any(a["action"] == "event_on" and a["new"] == 22 for a in portal.audit.tail(5))
+    tok = portal.tokens.token_for("camera_204")
+    data = await (await guest.get(f"/camera/api/{tok}")).json()
+    # The boiler heats the room although the thermostat reports idle; the temperature comes from the linked sensor.
+    assert data["climate"]["heating_on"] and data["climate"]["target"] == 22
+    assert data["climate"]["current"] == float(fake.states["sensor.camera_101_temperature"]["state"])
+    # Once per event: a staff change during the event stays.
+    await admin.post("/api/rooms/camera_204/temperature", json={"temperature": 21})
+    await portal.process_holds()
+    await asyncio.sleep(0.1)
+    assert fake.states["climate.camera_204"]["attributes"]["temperature"] == 21
 
 
 async def test_forecast_sensors_notifications_and_lead_mode(env):

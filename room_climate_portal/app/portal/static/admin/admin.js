@@ -680,6 +680,7 @@
       case "heating_until": return "Încălzirea manuală se oprește acum la " + hm(a.until);
       case "heating_planned": return "Planificat " + hm(a.start) + "–" + hm(a.until) + ", " + num(a.new) + " °C";
       case "heating_plan_cancelled": return "Perioadă planificată ștearsă";
+      case "event_on": return "Termostat la " + num(a.new) + " °C pentru " + esc(a.summary || "eveniment");
       case "heating_target": return "Încălzire manuală la " + num(a.new) + " °C, până la " + hm(a.until);
       case "default_temperature": return "Setările camerei: " + num(a.old) + " → " + num(a.new) + " °C (după încălzirea manuală)";
       case "default_preset": return "Setările camerei: preset " + esc(presetLabel(a.old || "none")) + " → " + esc(presetLabel(a.new || "none")) + " (după încălzirea manuală)";
