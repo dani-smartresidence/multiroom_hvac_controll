@@ -149,6 +149,10 @@ pe care nu le-ai setat sunt oprite (`hold_end_action: off`) sau puse la `setback
 (`hold_end_action: setback`). Oprește `restore_after_events` dacă automatizările tale se ocupă deja de
 sfârșitul evenimentelor.
 
+Pentru centralele în modul **Activ**, la începutul preîncălzirii unui eveniment add-on-ul pune termostatul
+camerei pe ținta evenimentului (presetul Încălzire, unde există), ca pagina camerei să arate pentru ce se
+încălzește. La final revine la setările camerei.
+
 Perioadele sunt salvate în `/data/holds.json` și rămân după reporniri și actualizări.
 
 ## 7. Coduri personalizate

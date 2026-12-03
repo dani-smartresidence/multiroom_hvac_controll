@@ -104,6 +104,7 @@ class Portal:
         self.access = DefaultsStore(paths.access)  # {room: {"view_only": bool}}
         self.room_settings = DefaultsStore(paths.room_settings)  # {room: {"lead_minutes": int}}
         self._running_events: dict[tuple, dict] = {}  # (room, start, summary) -> event, while it heats
+        self._event_targets: dict[tuple, float] = {}  # (room, start, summary) -> target set on the thermostat
         self.topology = Topology(paths.topology)
         self.datalog = DataLog(paths.heating_db)
         self.datalog.rename_circuits(RENAMED_CIRCUITS)
@@ -1075,7 +1076,11 @@ class Portal:
             except (TypeError, ValueError):
                 return None
 
-        current = num(attrs.get("current_temperature"))
+        # The sensor the heating decides on (Instalație), as on the admin page; else the thermostat's reading.
+        link = self.topology.link(room.id)
+        current = room_temperature(link, self.states) if link else None
+        if current is None:
+            current = num(attrs.get("current_temperature"))
         if current is None and room.temperature:
             current = state_num(self.states.get(room.temperature))
         heating_on, action_known = self._heating_on(room, cl, current)
@@ -1108,7 +1113,8 @@ class Portal:
             "outdoor": state_num(out),
             "lead_minutes": self.lead_minutes(room),
             "schedule_days": self.options.schedule_days,
-            "events": self.schedules.get(room.id, []),
+            "events": [dict(e, target=self.event_target_for(room.id, e)) if not e["all_day"] else e
+                       for e in self.schedules.get(room.id, [])],
             "help_text": self.options.help_text,
             "default_language": self.options.default_language,
             "holds": [HoldStore.public(h) for h in self.holds.for_room(room.id)],
@@ -1454,8 +1460,37 @@ class Portal:
                 changed = True
             if changed:
                 self.broadcast(room.id, {"type": "room", "room": self.snapshot(room.id)})
+        await self._process_event_starts(now)
         if self.options.restore_after_events:
             await self._process_event_ends(now)
+
+    async def _process_event_starts(self, now: datetime) -> None:
+        """Boilers in active mode: when an event's preheat starts, its room thermostat goes to the event's
+        target (Încălzire preset where there is one), so the room page and the admin page show what the
+        boiler is heating for. Done once per event (again if its target changes); manual heating wins."""
+        for room_id, room in self.rooms.items():
+            link = self.topology.link(room_id)
+            if not room.climate or not link or link.category != "event" or not link.boiler:
+                continue
+            if self.control.boiler(link.boiler)["mode"] != "active" or self.holds.active(room_id):
+                continue
+            ev = self._event_running(room_id, now)
+            if ev is None:
+                continue
+            key = (room_id, ev["start"], ev["summary"])
+            target = self.event_target_for(room_id, ev)
+            if self._event_targets.get(key) == target:
+                continue
+            st = self.states.get(room.climate) or {}
+            if st.get("state") in (None, "unavailable", "unknown"):
+                continue
+            self._event_targets[key] = target
+            applied = await self._apply_on(room, target, FINE_STEP)
+            self.audit.write(room=room_id, action="event_on", new=applied if applied is not None else target,
+                             summary=ev["summary"], client="controller")
+            self.broadcast(room_id, {"type": "room", "room": self.snapshot(room_id)})
+        for key in [k for k in self._event_targets if datetime.fromisoformat(k[1]) < now - timedelta(days=1)]:
+            del self._event_targets[key]
 
     async def _process_event_ends(self, now: datetime) -> None:
         """When a calendar event's heating ends (or the event is removed), go back to the room defaults."""
@@ -1510,10 +1545,32 @@ class Portal:
         return mode
 
     def _heating_on(self, room: Room, cl: dict, current: float | None) -> tuple[bool, bool]:
-        """Is the room being heated right now? Only a reported hvac_action of "heating" counts."""
+        """Is the room being heated right now? A reported hvac_action of "heating", or the room's circuit
+        open for this room (and its valve, if it has one, open)."""
         attrs = cl.get("attributes") or {}
         action = attrs.get("hvac_action")
-        return action == "heating", bool(action)
+        if action == "heating":
+            return True, True
+        if self.circuit_heats(room.id):
+            return True, True
+        return False, bool(action)
+
+    def circuit_heats(self, room_id: str) -> bool:
+        """The boiler heats this room now: its circuit is open and the last decision asked for this room."""
+        link = self.topology.link(room_id)
+        if not link or not link.circuit or link.category == "none" or not is_circuit_open(self.states.get(link.circuit)):
+            return False
+        if link.valve and link.valve in self.states and not is_valve_open(self.states.get(link.valve)):
+            return False
+        d = self.decisions.get(link.circuit)
+        if d is None or not d.open:
+            return False
+        return room_id in {n.room for n in d.rooms if n.heat} or room_id in str(d.detail).split(", ")
+
+    def event_target_for(self, room_id: str, ev: dict) -> float:
+        """An event's target in this room: its own, else the room's comfort (Instalație), else the default."""
+        link = self.topology.link(room_id)
+        return float(event_target(ev, link)) if link else float(ev["target"])
 
     def view_only(self, room_id: str) -> bool:
         return bool((self.access.get(room_id) or {}).get("view_only"))

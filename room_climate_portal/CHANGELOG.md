@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.26.0
+- **Termostatul camerei urmează evenimentul**: pentru centralele în modul Activ, când începe preîncălzirea
+  unui eveniment, add-on-ul pune termostatul camerei pe ținta evenimentului (cu presetul Încălzire, unde
+  există). Înainte, centrala încălzea, dar termostatul rămânea pe Eco (de exemplu 106: 14 °C în loc de
+  21,5 °C), iar pagina camerei și lista din administrare arătau 14 °C. La finalul evenimentului camera revine
+  la setările ei, ca până acum. Se face o dată pe eveniment: o modificare făcută în timpul lui rămâne.
+- **Pagina camerei arată că se încălzește** și atunci când încălzește centrala (circuitul camerei e deschis
+  pentru ea), nu doar când termostatul raportează „heating”.
+- Temperatura de pe pagina camerei e cea după care decide încălzirea (senzorul legat în Instalație), la fel
+  ca în administrare. Ținta evenimentelor afișată ține cont de confortul camerei.
+
 ## 0.25.1
 - **Încălzirea manuală pornește acum și centrala**: o cameră cu încălzire manuală (de pe pagina camerei sau
   din administrare) cere căldură circuitului ei până la ținta termostatului, ca un eveniment. Înainte,
