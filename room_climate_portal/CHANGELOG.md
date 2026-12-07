@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.27.1
+- **Bara de jos din administrare nu mai stă sub bara browserului pe telefon**: în Home Assistant, pagina
+  e într-un cadru care pe telefon poate fi mai înalt decât ce arată browserul, iar bara cu Camere /
+  Instalație / … ajungea sub bara de adrese. Acum pagina măsoară cât e ascuns și ridică bara, ferestrele
+  de dialog și ecranele camerei și centralei deasupra lui.
+
 ## 0.27.0
 - **Camerele cu eveniment apar primele** în tab-ul Camere din administrare: implicit, grupul **Cu eveniment**
   din capul listei le arată pe toate, în ordinea în care pornesc (cele în desfășurare și cele care se

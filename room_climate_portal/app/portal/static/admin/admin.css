@@ -233,12 +233,12 @@ label.pline{cursor:pointer}
   .menu-pop{left:0;right:auto;width:calc(100vw - 32px)}
   .menu-pop button{padding:14px 12px;font-size:15px}
   /* the sections become a bar at the bottom of the screen */
-  .views{position:fixed;left:0;right:0;bottom:0;z-index:30;margin:0;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:0;padding:6px 4px calc(6px + env(safe-area-inset-bottom));background:var(--card);border-top:1px solid var(--line)}
+  .views{position:fixed;left:0;right:0;bottom:0;z-index:30;margin:0;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:0;padding:6px 4px calc(6px + env(safe-area-inset-bottom));background:var(--card);border-top:1px solid var(--line);bottom:var(--hidden-h,0px)}
   .views a{flex-direction:column;gap:3px;border:0;border-radius:10px;background:none;padding:6px 2px;font-size:11px;font-weight:600;color:var(--muted);min-height:48px;justify-content:center}
   .views a.on{background:none;color:var(--accent)}
   .views svg{width:22px;height:22px}
-  main{padding:4px 0 96px}
-  #view-plant,#view-sessions,#view-changes{padding:4px 12px 96px}
+  main{padding:4px 0 calc(96px + var(--hidden-h,0px))}
+  #view-plant,#view-sessions,#view-changes{padding:4px 12px calc(96px + var(--hidden-h,0px))}
   .tiles{grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin:4px 12px 8px}
   .tiles button{padding:8px 8px;align-items:center;text-align:center}
   .tiles b{font-size:20px}
@@ -263,7 +263,7 @@ label.pline{cursor:pointer}
   .chev{display:block;width:16px;height:16px;color:var(--muted)}
   .rrow.sel .rbtn{box-shadow:none;background:none}
   /* the room panel: a full screen of its own */
-  .rpanel{display:none;position:fixed;inset:0;z-index:35;border:0;border-radius:0;overflow-y:auto;background:var(--bg);padding-bottom:calc(24px + env(safe-area-inset-bottom));overscroll-behavior:contain}
+  .rpanel{display:none;position:fixed;inset:0;z-index:35;border:0;border-radius:0;overflow-y:auto;background:var(--bg);padding-bottom:calc(24px + env(safe-area-inset-bottom) + var(--hidden-h,0px));overscroll-behavior:contain}
   body.room-open .rpanel{display:block}
   body.room-open{overflow:hidden}
   .p-head{position:sticky;top:0;z-index:2;background:var(--bg);padding:8px 8px;border-bottom:1px solid var(--line)}
@@ -302,10 +302,10 @@ label.pline{cursor:pointer}
   #audit .a-change{grid-column:1/-1}
   #audit .a-client{grid-column:1/-1;color:var(--muted);font-size:11px}
   #view-changes .filters{margin:0 -12px 10px}
-  .dlg-back{align-items:flex-end;padding:0}
+  .dlg-back{align-items:flex-end;padding:0;bottom:var(--hidden-h,0px)}
   .dlg{max-width:none;border-radius:18px 18px 0 0;padding:20px 16px calc(20px + env(safe-area-inset-bottom))}
   .dlg-btns button{flex:1;padding:12px}
-  .flash{bottom:calc(84px + env(safe-area-inset-bottom))}
+  .flash{bottom:calc(84px + env(safe-area-inset-bottom) + var(--hidden-h,0px))}
 }
 
 /* ---------- motion ---------- */
@@ -495,7 +495,7 @@ svg.chart{width:100%;max-width:760px;height:auto;display:block}
   .bc-head{flex-wrap:wrap}
   .bc-foot button{width:100%;padding:11px;font-size:14px}
   /* one boiler: a full screen of its own, with tabs */
-  .bdetail{display:none;position:fixed;inset:0;z-index:35;margin:0;border:0;border-radius:0;overflow-y:auto;background:var(--bg);padding-bottom:calc(24px + env(safe-area-inset-bottom));overscroll-behavior:contain}
+  .bdetail{display:none;position:fixed;inset:0;z-index:35;margin:0;border:0;border-radius:0;overflow-y:auto;background:var(--bg);padding-bottom:calc(24px + env(safe-area-inset-bottom) + var(--hidden-h,0px));overscroll-behavior:contain}
   body.boiler-open .bdetail{display:block}
   body.boiler-open{overflow:hidden}
   .bd-head{position:sticky;top:0;z-index:2;background:var(--bg);padding:8px}
