@@ -175,7 +175,10 @@ cu ce face acum, într-o singură frază și o culoare: **încălzește** (porto
 (galben, cu ora), **așteaptă** (albastru), **problemă** (roșu, de exemplu fără calendar sau termostat
 indisponibil) sau **nu se încălzește** (gri). Lângă ea: temperatura camerei → ținta de acum și următorul
 eveniment cu ora de preîncălzire. Cele patru căsuțe de sus numără camerele din fiecare stare și filtrează
-lista; dedesubt se caută, se alege etajul și se filtrează după PIN sau încălzire manuală.
+lista; dedesubt se caută, se alege etajul și se filtrează după PIN sau încălzire manuală. Implicit
+(**Evenimente întâi**), camerele cu un eveniment în calendar apar sus, în grupul **Cu eveniment**, în
+ordinea în care pornesc (cele în desfășurare primele), iar restul rămân pe etaje dedesubt; **Pe etaje**
+revine la lista doar pe etaje.
 
 Un clic pe o cameră o deschide (pe calculator în dreapta listei, pe telefon pe tot ecranul, cu **‹** sau
 butonul Înapoi ca să revii la listă), cu trei tab-uri:
