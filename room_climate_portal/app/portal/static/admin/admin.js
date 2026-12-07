@@ -966,6 +966,26 @@
   window.addEventListener("resize", measureSticky);
   if (window.ResizeObserver) new ResizeObserver(measureSticky).observe(document.querySelector(".top"));
   measureSticky();
+  // The page runs in Home Assistant's frame, which on phones can be taller than what the browser shows:
+  // its bottom sits under the browser's address bar. Measure how much is hidden (the frame is same-origin
+  // through ingress) so the bottom bar, the dialogs and the full-screen panels stay above it.
+  function measureHidden() {
+    var h = 0;
+    try {
+      var fe = window.frameElement, vv = window.parent.visualViewport;
+      if (fe && vv && vv.scale <= 1.01) h = Math.max(0, Math.round(fe.getBoundingClientRect().bottom - (vv.offsetTop + vv.height)));
+    } catch (e) { /* not framed by HA: nothing to measure */ }
+    // more than an address bar hides (150 px): the keyboard is open, and the bar may stay under it
+    document.documentElement.style.setProperty("--hidden-h", (h > 150 ? 0 : h) + "px");
+  }
+  window.addEventListener("resize", measureHidden);
+  try {
+    if (window.frameElement && window.parent.visualViewport) {
+      window.parent.visualViewport.addEventListener("resize", measureHidden);
+      window.parent.visualViewport.addEventListener("scroll", measureHidden);
+    }
+  } catch (e) { /* ignore */ }
+  measureHidden();
   load();
   window.addEventListener("hashchange", function () { if (!$("#view-rooms").hidden || !$("#view-changes").hidden) load(); });
   window.matchMedia("(min-width: 901px)").addEventListener("change", function () { document.body.classList.remove("room-open"); renderRooms(); });
