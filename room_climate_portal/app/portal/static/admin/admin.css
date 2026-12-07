@@ -92,6 +92,7 @@ code,.mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12p
 .k-heat .ricon svg{animation:flicker 1.3s ease-in-out infinite;transform-origin:50% 90%}
 .rmain,.rnext,.rtemp{display:flex;flex-direction:column;gap:2px;min-width:0}
 .rname{font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rfloor{color:var(--muted);font-size:12px;font-weight:400}
 .rstate{font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .k-heat .rstate{color:var(--heat)}.k-pre .rstate{color:var(--pre)}.k-idle .rstate{color:var(--idle)}.k-off .rstate{color:var(--off)}.k-issue .rstate{color:var(--issue)}
 .rtemp b{font-size:16px;font-variant-numeric:tabular-nums}

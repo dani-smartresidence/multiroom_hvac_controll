@@ -82,10 +82,11 @@
   }
 
   // ------------------------------------------------------------ search / filter
-  var ROOMS = [], FILTER = "all", FLOOR = "", SEL = null, TAB = "heat";
+  var ROOMS = [], FILTER = "all", FLOOR = "", ORDER = "events", SEL = null, TAB = "heat";
   var LOGS = [];
   try {
     FILTER = sessionStorage.getItem("rcp-admin-filter") || "all";
+    ORDER = sessionStorage.getItem("rcp-admin-order") || "events";
     FLOOR = sessionStorage.getItem("rcp-admin-floor") || "";
     SEL = sessionStorage.getItem("rcp-admin-room") || null;
     TAB = sessionStorage.getItem("rcp-admin-tab") || "heat";
@@ -115,7 +116,11 @@
     return words.every(function (w) { return h.indexOf(w) !== -1; });
   }
 
-  function rowHtml(r) {
+  // When the room's next event starts warming it (its preheat, else its start); ongoing events come first.
+  function eventKey(r) { return new Date(r.next_event.precondition_start || r.next_event.start).getTime(); }
+
+  // ``withFloor``: the row sits outside its floor's group, so it names the floor itself.
+  function rowHtml(r, withFloor) {
     var st = state(r), ev = r.next_event, t = aim(r);
     var flags = (r.pin_enabled ? LOCK : "") + (r.view_only ? EYE : "");
     var evText = ev ? time(ev.start) + " · " + ev.summary : "niciun eveniment";
@@ -123,7 +128,8 @@
     return '<div class="rrow k-' + st.k + (r.id === SEL ? " sel" : "") + '" role="listitem" data-key="' + esc(r.id) + '">' +
       '<button type="button" class="rbtn" data-open="' + esc(r.id) + '"' + (r.id === SEL ? ' aria-current="true"' : "") + ">" +
       '<span class="ricon">' + ICON[st.k] + "</span>" +
-      '<span class="rmain"><b class="rname">' + esc(r.name) + '</b><span class="rstate">' + esc(st.text) + "</span>" +
+      '<span class="rmain"><b class="rname">' + esc(r.name) +
+        (withFloor ? ' <small class="rfloor">' + esc(floorOf(r)) + "</small>" : "") + '</b><span class="rstate">' + esc(st.text) + "</span>" +
         '<span class="rev m-only">' + esc(evText) + "</span></span>" +
       '<span class="rtemp"><span><b' + (r.below_frost ? ' class="cold"' : "") + ">" + (cur(r) == null ? "–" : num(cur(r)) + "°") + "</b>" +
         (t != null ? ' <small>→ ' + num(t) + "°</small>" : "") + "</span>" +
@@ -136,20 +142,29 @@
   function renderRooms(force) {
     var words = fold($("#q").value).split(/\s+/).filter(Boolean);
     var shown = ROOMS.filter(function (r) { return matches(r, words); });
-    if (wide() && (!SEL || !roomById(SEL)) && shown.length) SEL = shown[0].id;
+    // "Evenimente întâi": the rooms with an event on top, soonest first; the rest stay on their floors below
+    var withEvent = ORDER === "events" ? shown.filter(function (r) { return r.next_event; })
+      .sort(function (a, b) { return eventKey(a) - eventKey(b); }) : [];
+    var rest = shown.filter(function (r) { return withEvent.indexOf(r) === -1; });
+    var first = withEvent[0] || rest[0];
+    if (wide() && (!SEL || !roomById(SEL)) && first) SEL = first.id;
     if (SEL && !roomById(SEL)) SEL = null;
     // rows grouped by floor, in the order the floors first appear
     var groups = [], byFloor = {};
-    shown.forEach(function (r) {
+    rest.forEach(function (r) {
       var f = floorOf(r);
       if (!byFloor[f]) { byFloor[f] = { name: f, rooms: [], boilers: [] }; groups.push(byFloor[f]); }
       byFloor[f].rooms.push(r);
       if (r.boiler_name && byFloor[f].boilers.indexOf(r.boiler_name) === -1) byFloor[f].boilers.push(r.boiler_name);
     });
-    var markup = groups.map(function (g) {
-      return '<div class="rgroup" data-key="g:' + esc(g.name) + '"><b>' + esc(g.name) + "</b>" +
-        (g.boilers.length ? "<span>centrala " + esc(g.boilers.join(", ")) + "</span>" : "") + "</div>" + g.rooms.map(rowHtml).join("");
-    }).join("");
+    var markup = (withEvent.length ? '<div class="rgroup" data-key="g:events"><b>Cu eveniment</b><span>' +
+        withEvent.length + (withEvent.length === 1 ? " cameră" : " camere") + "</span></div>" +
+        withEvent.map(function (r) { return rowHtml(r, true); }).join("") : "") +
+      groups.map(function (g) {
+        return '<div class="rgroup" data-key="g:' + esc(g.name) + '"><b>' + esc(g.name) + "</b>" +
+          (g.boilers.length ? "<span>centrala " + esc(g.boilers.join(", ")) + "</span>" : "") + "</div>" +
+          g.rooms.map(function (r) { return rowHtml(r); }).join("");
+      }).join("");
     Live.list($("#rooms"), markup ||
       '<div class="nomatch" data-key="none">Nicio cameră nu se potrivește. <button type="button" class="small" id="clear">Șterge filtrele</button></div>', force);
     var ps = $("#print-shown");
@@ -164,6 +179,11 @@
       var n = ROOMS.filter(TESTS[f]).length;
       if (b.parentNode.id === "tiles") b.querySelector("b").textContent = n;
       else Live.html(b, esc(b.getAttribute("data-label")) + "<b>" + n + "</b>");
+    });
+    document.querySelectorAll("#order button").forEach(function (b) {
+      var on = b.getAttribute("data-order") === ORDER;
+      b.classList.toggle("on", on);
+      b.setAttribute("aria-pressed", on ? "true" : "false");
     });
     var floors = [];
     ROOMS.forEach(function (r) { if (floors.indexOf(floorOf(r)) === -1) floors.push(floorOf(r)); });
@@ -184,6 +204,8 @@
       remember("rcp-admin-filter", FILTER);
       return renderRooms();
     }
+    var o = ev.target.closest("button[data-order]");
+    if (o) { ORDER = o.getAttribute("data-order"); remember("rcp-admin-order", ORDER === "events" ? null : ORDER); return renderRooms(); }
     var fl = ev.target.closest("button[data-floor]");
     if (fl) { FLOOR = fl.getAttribute("data-floor"); remember("rcp-admin-floor", FLOOR); renderRooms(); }
   });

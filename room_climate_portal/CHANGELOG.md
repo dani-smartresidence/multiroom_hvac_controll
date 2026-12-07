@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.27.0
+- **Camerele cu eveniment apar primele** în tab-ul Camere din administrare: implicit, grupul **Cu eveniment**
+  din capul listei le arată pe toate, în ordinea în care pornesc (cele în desfășurare și cele care se
+  preîncălzesc primele), fiecare cu etajul ei. Restul camerelor rămân pe etaje dedesubt. Butonul **Pe etaje**
+  revine la lista de dinainte, iar alegerea se păstrează cât e deschisă fereastra.
+
 ## 0.26.0
 - **Termostatul camerei urmează evenimentul**: pentru centralele în modul Activ, când începe preîncălzirea
   unui eveniment, add-on-ul pune termostatul camerei pe ținta evenimentului (cu presetul Încălzire, unde
