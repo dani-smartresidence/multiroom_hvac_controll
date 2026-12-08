@@ -14,6 +14,8 @@ Once a minute each circuit is decided from its rooms:
 * eco: between events a room is kept at its Eco temperature (``maintain``, set per room on the admin page);
 * setback: before an event within ``setback_horizon_hours``, a room is kept above the lowest temperature
   from which preheating still fits in ``max_preheat_hours`` (model.setback_floor);
+* paused: someone in the room (room page) or the admin stopped the heating of the running event: the room
+  asks for nothing until the pause ends, unless it cools ``PAUSE_RESUME_DROP`` °C under the event's target;
 * coast: heating stops ``coast`` minutes before an event ends, the time the room needs to lose
   ``coast_drop`` °C (model.coast_minutes), unless the room is already 1 °C under its target;
 * test: a scheduled experiment (A: heat until the room is ``rise`` °C warmer or ``max_hours`` pass,
@@ -40,13 +42,14 @@ OPEN_PRESET = "Winter"
 CLOSED_PRESET = "Summer"
 MODES = ("shadow", "active")
 HEARTBEAT_ENTITY = "sensor.heating_controller_heartbeat"
+PAUSE_RESUME_DROP = 2.0  # °C under the event's target at which a paused room heats again
 
 
 @dataclass
 class RoomNeed:
     room: str
     heat: bool
-    reason: str  # event | event_no_sensor | frost | setback | coast | warm | idle | not_heated
+    reason: str  # event | event_no_sensor | frost | setback | coast | paused | warm | idle | not_heated
     temp: float | None = None
     target: float | None = None
     floor: float | None = None  # setback floor, when one applies
@@ -85,10 +88,11 @@ def event_target(ev: dict, link: RoomLink) -> float:
 
 def room_need(link: RoomLink, temp: float | None, events: list[dict], now: datetime, *, is_open: bool,
               hysteresis: float, coast_min: float = 0.0, floor: float | None = None,
-              maintain: float | None = None, manual: float | None = None) -> RoomNeed:
+              maintain: float | None = None, manual: float | None = None, paused: bool = False) -> RoomNeed:
     """What one room asks of its circuit right now (preheat is decided per circuit). ``maintain`` is the
     temperature the admin wants kept between events in this room; the higher of it and ``floor`` wins.
-    ``manual`` is the target of manual heating running in the room (room page or admin page)."""
+    ``manual`` is the target of manual heating running in the room (room page or admin page); ``paused``:
+    the heating of the running event was stopped ("warm enough")."""
     if link.category == "none":
         return RoomNeed(link.room_id, False, "not_heated", temp)
     ev = running_event(events, now) if link.category == "event" else None
@@ -108,6 +112,8 @@ def room_need(link: RoomLink, temp: float | None, events: list[dict], now: datet
             return RoomNeed(link.room_id, True, why, temp, keep, floor=keep)
         return RoomNeed(link.room_id, False, "idle", temp, floor=keep)
     target = event_target(ev, link)
+    if paused and (temp is None or temp > target - PAUSE_RESUME_DROP):
+        return RoomNeed(link.room_id, False, "paused", temp, target)
     if coast_min and now >= datetime.fromisoformat(ev["end"]) - timedelta(minutes=coast_min) and (temp is None or temp > target - 1.0):
         return RoomNeed(link.room_id, False, "coast", temp, target, coast_min=coast_min)
     if temp is None:

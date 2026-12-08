@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.28.0
+- **Camera pe o singură pagină** în administrare: tab-urile Încălzire / Program / Acces oaspeți au devenit
+  secțiunile Acum, Program, Temperaturi, Instalație și Acces oaspeți, pe aceeași pagină, fiecare cu un rezumat
+  sub titlu. Centrala, circuitul, robinetul, senzorul și modul de încălzire se schimbă acum și din pagina camerei
+  (secțiunea Instalație), iar Confortul e lângă Eco, la Temperaturi. Pe calculator lista e mai îngustă și
+  secțiunile stau pe două coloane; pe telefon Instalație și Acces oaspeți sunt pliate.
+- **„E destul de cald? Oprește încălzirea”**: cât timp camera se încălzește pentru un eveniment în desfășurare,
+  pagina camerei (administrare și pagina din codul QR) arată primul butonul care oprește încălzirea până la
+  finalul evenimentului sau pentru o oră. Pornește singură dacă camera scade cu 2 °C sub țintă; „Pornește din nou”
+  o anulează. Apare în Modificări.
+- **Linkul paginii oaspeților se deschide** din administrare (clic pe link sau **Deschide pagina**), plus
+  **Copiază linkul**.
+
 ## 0.27.1
 - **Bara de jos din administrare nu mai stă sub bara browserului pe telefon**: în Home Assistant, pagina
   e într-un cadru care pe telefon poate fi mai înalt decât ce arată browserul, iar bara cu Camere /

@@ -104,6 +104,10 @@ class Paths:
         return self.data / "room_settings.json"
 
     @property
+    def pauses(self) -> Path:
+        return self.data / "pauses.json"
+
+    @property
     def pins(self) -> Path:
         return self.data / "pins.json"
 

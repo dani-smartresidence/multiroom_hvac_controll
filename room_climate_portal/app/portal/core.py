@@ -11,8 +11,8 @@ from zoneinfo import ZoneInfo
 from .audit import AuditLog
 from .config import Options, Paths
 from .controller import (
-    CLOSED_PRESET, HEARTBEAT_ENTITY, OPEN_PRESET, ControlStore, Decision, decide_circuit, event_target, experiment_step,
-    room_need,
+    CLOSED_PRESET, HEARTBEAT_ENTITY, OPEN_PRESET, PAUSE_RESUME_DROP, ControlStore, Decision, decide_circuit, event_target,
+    experiment_step, room_need,
 )
 from .datalog import DataLog
 from .ha import HAClient, HAError
@@ -103,6 +103,7 @@ class Portal:
         self.defaults = DefaultsStore(paths.defaults)
         self.access = DefaultsStore(paths.access)  # {room: {"view_only": bool}}
         self.room_settings = DefaultsStore(paths.room_settings)  # {room: {"lead_minutes": int}}
+        self.pauses = DefaultsStore(paths.pauses)  # {room: pause of the running event, see pause_for}
         self._running_events: dict[tuple, dict] = {}  # (room, start, summary) -> event, while it heats
         self._event_targets: dict[tuple, float] = {}  # (room, start, summary) -> target set on the thermostat
         self.topology = Topology(paths.topology)
@@ -459,7 +460,82 @@ class Portal:
                                       MAINTAIN_MIN, opts.max_preheat_hours, opts.setback_temp)
         maintain = self.maintain_temp(link.room_id) if link.category != "none" else None
         return room_need(link, temp, events, now_dt, is_open=is_open, hysteresis=opts.hysteresis,
-                         coast_min=coast, floor=floor, maintain=maintain, manual=self.manual_target(link.room_id))
+                         coast_min=coast, floor=floor, maintain=maintain, manual=self.manual_target(link.room_id),
+                         paused=self.pause_for(link.room_id, now_dt) is not None)
+
+    # -------------------------------------------------------------- "warm enough": pausing a running event
+    def event_now(self, room_id: str, now: datetime) -> dict | None:
+        """The calendar event in progress in an event room (started, not just preheating)."""
+        link = self.topology.link(room_id)
+        if not link or link.category != "event":
+            return None
+        for ev in self.schedules.get(room_id, []):
+            if not ev["all_day"] and datetime.fromisoformat(ev["start"]) <= now < datetime.fromisoformat(ev["end"]):
+                return ev
+        return None
+
+    def pause_for(self, room_id: str, now: datetime) -> dict | None:
+        """The pause of the event running now in the room, while it lasts."""
+        p = self.pauses.get(room_id)
+        if not p or now >= datetime.fromisoformat(p["until"]):
+            return None
+        ev = self.event_now(room_id, now)
+        if ev is None or ev["start"] != p["event"]:
+            return None
+        return p
+
+    async def _pause(self, room: Room, data: dict, client: str, now: datetime) -> None:
+        ev = self.event_now(room.id, now)
+        if ev is None:
+            raise HoldError("no_event")
+        end = datetime.fromisoformat(ev["end"])
+        until = end
+        if data.get("minutes") is not None:
+            minutes = int(data["minutes"])
+            if minutes < 5:
+                raise HoldError("too_short")
+            until = min(end, now + timedelta(minutes=minutes))
+        target = self.event_target_for(room.id, ev)
+        self.pauses.update(room.id, event=ev["start"], summary=ev["summary"], until=until.isoformat(), end=ev["end"],
+                           target=target, resume_below=round(target - PAUSE_RESUME_DROP, 1),
+                           by="admin" if client == "admin" else "guest", at=now.isoformat())
+        if self.holds.active(room.id):
+            self.holds.remove(self.holds.active(room.id)["id"])
+        self.audit.write(room=room.id, action="heating_paused", until=until.isoformat(), summary=ev["summary"], client=client)
+        if room.climate:
+            await self._restore(room, "paused")
+
+    async def _resume(self, room: Room, reason: str, client: str, now: datetime) -> None:
+        """End a pause; while its event still runs, the thermostat goes back to the event's target."""
+        p = self.pauses.remove(room.id)
+        if p is None:
+            return
+        self.audit.write(room=room.id, action="heating_resumed", reason=reason, summary=p.get("summary"), client=client)
+        ev = self.event_now(room.id, now)
+        if ev is None or ev["start"] != p["event"] or not room.climate:
+            return
+        target = self.event_target_for(room.id, ev)
+        self._event_targets[(room.id, ev["start"], ev["summary"])] = target
+        await self._apply_on(room, target, FINE_STEP)
+
+    async def _process_pauses(self, now: datetime) -> None:
+        """A pause ends with its event (the event's end restores the room), at its own end (1 h), or when the
+        room has cooled PAUSE_RESUME_DROP °C under the event's target."""
+        for room_id, p in list(self.pauses.data.items()):
+            room = self.rooms.get(room_id)
+            ev = self.event_now(room_id, now)
+            if room is None or ev is None or ev["start"] != p.get("event"):
+                self.pauses.remove(room_id)
+                continue
+            link = self.topology.link(room_id)
+            temp = room_temperature(link, self.states) if link else None
+            if now >= datetime.fromisoformat(p["until"]):
+                await self._resume(room, "timer", "timer", now)
+            elif temp is not None and temp <= p["resume_below"]:
+                await self._resume(room, "cold", "timer", now)
+            else:
+                continue
+            self.broadcast(room_id, {"type": "room", "room": self.snapshot(room_id)})
 
     def manual_target(self, room_id: str) -> float | None:
         """Target of the manual heating running in a room: what its thermostat shows (a guest preset may have
@@ -1122,11 +1198,24 @@ class Portal:
             "hold_max_hours": self.options.hold_max_hours,
             "default_target": min(max(self.options.default_target_temp, lo), hi),
             "view_only": self.view_only(room.id),
+            **self._pause_view(room.id),
             "guest_presets": [
                 {"key": key, "preset": preset, "on": attrs.get("preset_mode") == preset}
                 for key, preset in self._guest_presets().items()
                 if preset in (attrs.get("preset_modes") or [])
             ],
+        }
+
+    def _pause_view(self, room_id: str) -> dict:
+        """For the room pages: the event running now (it can be paused) and its pause, if any."""
+        now = datetime.now(self.tz)
+        ev = self.event_now(room_id, now)
+        p = self.pause_for(room_id, now)
+        return {
+            "event_now": {"summary": ev["summary"], "start": ev["start"], "end": ev["end"],
+                          "target": self.event_target_for(room_id, ev),
+                          "resume_below": round(self.event_target_for(room_id, ev) - PAUSE_RESUME_DROP, 1)} if ev else None,
+            "pause": {k: p[k] for k in ("until", "end", "summary", "resume_below", "by", "at")} if p else None,
         }
 
     # -------------------------------------------------------------- fan-out
@@ -1341,10 +1430,21 @@ class Portal:
             if not admin:
                 self._check_rate(room_id, client)
 
-        if not room.climate:
-            raise HAError("no_climate", "room has no thermostat")
         now = datetime.now(self.tz)
         action = data.get("action")
+        if action in ("pause", "resume"):
+            check_rate()
+            if action == "pause":
+                await self._pause(room, data, client, now)
+            elif self.pauses.get(room_id) is None:
+                raise HoldError("not_paused")
+            else:
+                await self._resume(room, "manual", client, now)
+            snap = self.snapshot(room_id)
+            self.broadcast(room_id, {"type": "room", "room": snap})
+            return snap
+        if not room.climate:
+            raise HAError("no_climate", "room has no thermostat")
         active = self.holds.active(room_id)
 
         def target_from(value) -> float:
@@ -1374,6 +1474,7 @@ class Portal:
             target = applied if applied is not None else target_from(None)
             if active:
                 self.holds.remove(active["id"])
+            self.pauses.remove(room_id)  # manual heating ends a "warm enough" pause
             hold = self.holds.add(room_id, now, end, target, "manual", True)
             self.audit.write(room=room_id, action="heating_on", new=target, until=hold["end"], client=client)
         elif action in ("extend", "until"):
@@ -1460,6 +1561,7 @@ class Portal:
                 changed = True
             if changed:
                 self.broadcast(room.id, {"type": "room", "room": self.snapshot(room.id)})
+        await self._process_pauses(now)
         await self._process_event_starts(now)
         if self.options.restore_after_events:
             await self._process_event_ends(now)
@@ -1472,7 +1574,7 @@ class Portal:
             link = self.topology.link(room_id)
             if not room.climate or not link or link.category != "event" or not link.boiler:
                 continue
-            if self.control.boiler(link.boiler)["mode"] != "active" or self.holds.active(room_id):
+            if self.control.boiler(link.boiler)["mode"] != "active" or self.holds.active(room_id) or self.pause_for(room_id, now):
                 continue
             ev = self._event_running(room_id, now)
             if ev is None:

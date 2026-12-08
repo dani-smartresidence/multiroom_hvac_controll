@@ -181,14 +181,29 @@ ordinea în care pornesc (cele în desfășurare primele), iar restul rămân pe
 revine la lista doar pe etaje.
 
 Un clic pe o cameră o deschide (pe calculator în dreapta listei, pe telefon pe tot ecranul, cu **‹** sau
-butonul Înapoi ca să revii la listă), cu trei tab-uri:
+butonul Înapoi ca să revii la listă). Toate setările camerei sunt pe aceeași pagină, în cinci secțiuni, fiecare
+cu un rezumat sub titlu (de exemplu „Confort 21,5 · Eco 14 · după: Încălzire 18°”); bara de sus doar derulează
+la secțiune:
 
-- **Încălzire**: **Încălzire manuală** (pornește acum sau programează), setările la care revine camera
-  după evenimente și încălzire manuală (temperatură, mod, preset) și temperatura **Eco** (ținută între evenimente).
+- **Acum**: **Încălzire manuală** (pornește acum sau programează o perioadă).
 - **Program**: următoarele evenimente din calendar, cu ținta și ora de preîncălzire, și minutele de
   preîncălzire ale camerei.
-- **Acces oaspeți**: codul QR și linkul, codurile (personalizat, ușor de citit, aleator nou), PIN-ul,
-  **Doar vizualizare** și textul la printare.
+- **Temperaturi**: **Confort** (ținta evenimentelor), **Eco** (ținută între evenimente) și setările la care
+  revine camera după evenimente și încălzire manuală (temperatură, mod, preset).
+- **Instalație**: modul de încălzire, centrala, circuitul, robinetul și senzorul de temperatură, aceleași ca
+  în Instalație → Camere și senzori.
+- **Acces oaspeți**: codul QR și linkul (se deschide cu un clic, sau cu **Deschide pagina**; **Copiază
+  linkul**), codurile (personalizat, ușor de citit, aleator nou), PIN-ul, **Doar vizualizare** și textul la printare.
+
+Pe calculator secțiunile stau pe două coloane; pe telefon, Instalație și Acces oaspeți sunt pliate (rezumatul
+rămâne vizibil).
+
+**E destul de cald?** Cât timp camera se încălzește pentru un eveniment în desfășurare, primul lucru pe pagina
+camerei (în administrare și pe pagina din codul QR) e butonul **Oprește până la** finalul evenimentului (sau
+**Doar 1 h**). Camera nu mai cere căldură, iar termostatul revine la setările de după evenimente. Pornește singură
+dacă temperatura scade cu 2 °C sub ținta evenimentului; următorul eveniment se încălzește normal. **Pornește din
+nou** anulează oprirea. Modificări arată cine a oprit-o (oaspeți sau administrare). Camerele cu **Doar
+vizualizare** nu au butonul. Cu centrala pe Simulare, automatizările HA pot porni termostatul din nou.
 
 Acțiunile pentru toate camerele (PIN, preîncălzire, text la printare, doar vizualizare, recitirea camerelor
 din HA) sunt în meniul **Pentru toate camerele**. Jurnalul modificărilor are tab-ul lui, **Modificări**.

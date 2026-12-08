@@ -160,3 +160,17 @@ def test_room_need_manual_heating():
     assert room_need(link, 20.0, [event(10, 12, target=22.0)], NOW, is_open=False, hysteresis=0.3, manual=21.0).reason == "event"
     none = room_need(RoomLink("x", category="none"), 15.0, [], NOW, is_open=False, hysteresis=0.3, manual=21.0)
     assert not none.heat
+
+
+def test_room_need_paused_event_until_the_room_cools():
+    link = RoomLink("sala", circuit="climate.sala_plen1", category="event")
+    running = [event(10, 12)]  # target 21
+
+    def paused(temp):
+        return room_need(link, temp, running, NOW, is_open=True, hysteresis=0.3, paused=True)
+
+    assert not paused(20.5).heat and paused(20.5).reason == "paused"
+    assert not paused(None).heat  # no sensor: stays off for the pause
+    assert paused(19.0).heat and paused(19.0).reason == "event"  # 2 °C under the target: heats again
+    # Manual heating above the event's target still wins.
+    assert room_need(link, 20.5, running, NOW, is_open=True, hysteresis=0.3, paused=True, manual=23.0).reason == "manual"
