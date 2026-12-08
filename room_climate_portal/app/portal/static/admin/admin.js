@@ -58,6 +58,7 @@
     if (r.category === "none") return { k: "off", text: "Nu se încălzește" };
     if (r.below_frost) return { k: "issue", text: frostText(r), frost: true };
     if (r.hold) return { k: "heat", text: (r.hold.kind === "planned" ? "Perioadă planificată" : "Încălzire manuală") + " până la " + hm(r.hold.end) };
+    if (r.pause) return { k: "idle", text: "Încălzire oprită până la " + hm(r.pause.until) + " · " + r.pause.summary };
     if (win === "during") return { k: heating ? "heat" : "idle", text: (heating ? "Încălzește · " : "La temperatură · ") + "eveniment acum: " + ev.summary };
     if (win === "preheat") return { k: "heat", text: "Preîncălzește pentru " + ev.summary + " (" + hm(ev.start) + ")" };
     if (heating) return { k: "heat", text: r.circuit_on && !isHeating(r) ? "Circuitul încălzește" : "Încălzește" };
@@ -82,14 +83,13 @@
   }
 
   // ------------------------------------------------------------ search / filter
-  var ROOMS = [], FILTER = "all", FLOOR = "", ORDER = "events", SEL = null, TAB = "heat";
-  var LOGS = [];
+  var ROOMS = [], FILTER = "all", FLOOR = "", ORDER = "events", SEL = null;
+  var LOGS = [], PLANT_AT = 0;
   try {
     FILTER = sessionStorage.getItem("rcp-admin-filter") || "all";
     ORDER = sessionStorage.getItem("rcp-admin-order") || "events";
     FLOOR = sessionStorage.getItem("rcp-admin-floor") || "";
     SEL = sessionStorage.getItem("rcp-admin-room") || null;
-    TAB = sessionStorage.getItem("rcp-admin-tab") || "heat";
     $("#q").value = sessionStorage.getItem("rcp-admin-q") || "";
   } catch (e) { /* ignore */ }
   function remember(k, v) { try { if (v == null || v === "") sessionStorage.removeItem(k); else sessionStorage.setItem(k, v); } catch (e) { /* ignore */ } }
@@ -237,7 +237,8 @@
   }
   window.addEventListener("popstate", function () { if (document.body.classList.contains("room-open")) closeRoom(true); });
 
-  var TABS = [["heat", "Încălzire"], ["program", "Program"], ["access", "Acces oaspeți"]];
+  // The room page: everything about one room, in five sections that the bar at the top jumps to.
+  var SECTIONS = [["now", "Acum"], ["program", "Program"], ["temps", "Temperaturi"], ["plant", "Instalație"], ["access", "Acces oaspeți"]];
   function renderPanel(force) {
     var panel = $("#room-panel"), r = SEL && roomById(SEL);
     if (!r) {
@@ -250,7 +251,7 @@
       '<div class="p-title"><h2>' + esc(r.name) + "</h2><div>" + esc([r.subtitle, r.boiler_name ? "centrala " + r.boiler_name : ""].filter(Boolean).join(" · ")) + "</div></div></div>";
     var sentence = st.text;
     if (st.k === "pre" && ev) sentence = "Preîncălzirea pentru „" + ev.summary + "” (" + time(ev.start) + ") pornește " + when2(ev.precondition_start) + ".";
-    else if (st.k === "idle" && ev) sentence = st.text + ". Următorul eveniment: " + ev.summary + ", " + time(ev.start) + ".";
+    else if (st.k === "idle" && ev && !r.pause) sentence = st.text + ". Următorul eveniment: " + ev.summary + ", " + time(ev.start) + ".";
     var issues = roomIssues(r).map(function (i) { return '<span class="issue">' + esc(issueText(i)) + "</span>"; }).join(" ");
     var hero = '<div class="p-hero k-' + st.k + '" data-key="hero:' + esc(r.id) + '">' +
       '<div class="p-temps"><div><span class="plbl">În cameră</span><b class="p-cur' + (r.below_frost ? " cold" : "") + '">' + (cur(r) == null ? "–" : num(cur(r)) + "°") + "</b></div>" +
@@ -258,13 +259,99 @@
       '<div class="bar"><i style="width:' + bar(r) + '%"></i></div>' +
       '<div class="p-state"><span class="ricon">' + ICON[st.k] + "</span><span>" + esc(sentence) + "</span></div>" +
       thermoLine(r) + (issues ? '<div class="p-issues">' + issues + "</div>" : "") + "</div>";
-    var tabs = '<div class="p-tabs" role="tablist" data-key="tabs:' + esc(TAB) + '">' + TABS.map(function (x) {
-      return '<button type="button" role="tab" data-tab="' + x[0] + '" aria-selected="' + (x[0] === TAB) + '"' + (x[0] === TAB ? ' class="on"' : "") + ">" + x[1] + "</button>";
-    }).join("") + "</div>";
-    var body = TAB === "program" ? programTab(r) : TAB === "access" ? accessTab(r) : heatTab(r);
-    body = '<div class="p-body" role="tabpanel" data-key="body:' + esc(r.id) + ":" + TAB + '">' + body + "</div>";
-    Live.list(panel, head + hero + tabs + body, force ? ["head:" + r.id, "hero:" + r.id, "body:" + r.id + ":" + TAB] : null);
+    var nav = '<nav class="p-nav" aria-label="Secțiunile camerei" data-key="nav">' + SECTIONS.map(function (x) {
+      return '<button type="button" data-jump="' + x[0] + '">' + x[1] + "</button>";
+    }).join("") + "</nav>";
+    var fold = !wide();  // on a phone the sections changed rarely start folded, their summary still shown
+    var secs = [
+      section(r, "now", "Acum · încălzire manuală", nowSummary(r), manualBlock(r)),
+      section(r, "program", "Program", programSummary(r), programBody(r)),
+      section(r, "temps", "Temperaturi", tempsSummary(r), tempsBody(r)),
+      section(r, "plant", "Instalație", plantSummary(r), plantBody(r), fold),
+      section(r, "access", "Acces oaspeți", accessSummary(r), accessBody(r), fold)
+    ];
+    var keys = ["head:" + r.id, "pause:" + r.id, "hero:" + r.id].concat(SECTIONS.map(function (x) { return "sec:" + r.id + ":" + x[0]; }));
+    Live.list(panel, head + pauseCard(r) + hero + nav + secs.join(""), force ? keys : null);
   }
+  function section(r, id, title, summary, body, folded) {
+    var top = '<h3 class="ptitle">' + esc(title) + '</h3><span class="psum">' + summary + "</span>";
+    if (folded) {
+      return '<details class="psec" id="sec-' + id + '" data-key="sec:' + esc(r.id) + ":" + id + '"><summary class="phead">' + top +
+        "</summary>" + body + "</details>";
+    }
+    return '<section class="psec" id="sec-' + id + '" data-key="sec:' + esc(r.id) + ":" + id + '"><div class="phead">' + top + "</div>" + body + "</section>";
+  }
+  function jump(id) {
+    var sec = document.getElementById("sec-" + id);
+    if (!sec) return;
+    if (sec.tagName === "DETAILS") sec.open = true;
+    sec.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+
+  // "Warm enough": stop the heating of the event running now. Shown first, and only while the room heats for it.
+  function pauseCard(r) {
+    var p = r.pause, e = r.event_now, id = esc(r.id), dis = HBUSY[r.id] ? " disabled" : "";
+    if (p) {
+      return '<div class="p-pause off" data-key="pause:' + id + '"><span class="ricon">' + PAUSED + "</span><div><b>Încălzire oprită până la " + hm(p.until) + "</b>" +
+        "<small>" + (p.by === "admin" ? "Oprită din administrare" : "Oprită de oaspeți din pagina camerei") + " la " + hm(p.at) + " · „" + esc(p.summary) +
+        "”. Pornește singură sub " + num(p.resume_below) + " °C.</small></div>" +
+        '<div class="hbtns"><button type="button" class="pri" data-pause="resume" data-room="' + id + '"' + dis + ">Pornește din nou</button></div></div>";
+    }
+    if (!e || r.hold || !(isHeating(r) || r.circuit_on)) return "";
+    var long = new Date(e.end) - Date.now() > 65 * 60000;
+    return '<div class="p-pause" data-key="pause:' + id + '"><span class="ricon">' + PAUSE + "</span><div><b>E destul de cald? Oprește încălzirea</b>" +
+      "<small>Doar pentru „" + esc(e.summary) + "”. Pornește singură dacă temperatura scade sub " + num(e.resume_below) +
+      " °C; următorul eveniment se încălzește normal.</small></div>" +
+      '<div class="hbtns"><button type="button" class="dark" data-pause="pause" data-room="' + id + '"' + dis + ">Oprește până la " + hm(e.end) + "</button>" +
+      (long ? '<button type="button" data-pause="hour" data-room="' + id + '"' + dis + ">Doar 1 h</button>" : "") + "</div></div>";
+  }
+  var PAUSE = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2c2 4 6 6 6 11a6 6 0 0 1-12 0c0-3 2-5 3-7 1 2 2 3 3 3 0-3-1-5 0-7z" fill="none" stroke="currentColor" stroke-width="2"/><path d="M3 3l18 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
+  var PAUSED = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="6" width="3.5" height="12" rx="1" fill="currentColor"/><rect x="13.5" y="6" width="3.5" height="12" rx="1" fill="currentColor"/></svg>';
+
+  // One line under each section's title: what is set, without opening it.
+  function nowSummary(r) {
+    var planned = (r.holds || []).filter(function (x) { return !x.active; }).length;
+    return esc((r.hold ? "pornită până la " + hm(r.hold.end) : "oprită") + (planned ? " · " + planned + (planned === 1 ? " perioadă programată" : " perioade programate") : ""));
+  }
+  function programSummary(r) {
+    var n = (r.events || []).length;
+    return esc((n ? n + (n === 1 ? " eveniment" : " evenimente") : "niciun eveniment") + " · preîncălzire " + r.lead_minutes + " min");
+  }
+  function tempsSummary(r) {
+    var link = window.Plant && Plant.room(r.id), d = r.default || {}, parts = [];
+    if (link && link.category === "event") parts.push("Confort " + num(link.comfort != null ? link.comfort : Plant.defaultTarget()));
+    parts.push(r.maintain_temp != null ? "Eco " + num(r.maintain_temp) : "fără Eco");
+    if (d.hvac_mode) parts.push("după: " + (MODE_LABEL[d.hvac_mode] || d.hvac_mode) + (d.hvac_mode !== "off" && d.temperature != null ? " " + num(d.temperature) + "°" : ""));
+    return esc(parts.join(" · "));
+  }
+  function plantSummary(r) {
+    var link = window.Plant && Plant.room(r.id);
+    if (!link) return "";
+    return esc([Plant.category(r.id), r.boiler_name, Plant.circuitName(r.id) || "fără circuit",
+      link.valve ? "robinet " + (link.valve_open ? "deschis" : "închis") : ""].filter(Boolean).join(" · "));
+  }
+  function accessSummary(r) {
+    return esc([r.pin_enabled ? "PIN activ" : "fără PIN", r.view_only ? "doar vizualizare" : "modificări permise",
+      r.open_pages + (r.open_pages === 1 ? " pagină deschisă" : " pagini deschise")].join(" · "));
+  }
+
+  // Comfort (from Instalație), Eco and what the room goes back to after events.
+  function tempsBody(r) {
+    var link = window.Plant && Plant.room(r.id), out = "";
+    if (link && link.category === "event") {
+      out += '<div class="pline"><div><b>Confort</b><small>Ținta evenimentelor care nu au una proprie</small></div>' +
+        '<span class="unit"><input type="number" class="lead-in" step="0.1" min="5" max="30" data-room="' + esc(r.id) + '" data-field="comfort" value="' +
+        (link.comfort == null ? "" : link.comfort) + '" placeholder="' + num(Plant.defaultTarget()) + '" aria-label="Confort"> °C</span></div>';
+    }
+    return out + '<div class="psub">' + maintainBlock(r) + '</div><div class="psub">' + climateBlock(r) + "</div>";
+  }
+  // Boiler, circuit, valve, sensor and heating category: the same fields as Instalație → Camere și senzori.
+  function plantBody(r) {
+    var fields = window.Plant && Plant.fields(r.id);
+    return (fields ? '<div class="lgrid">' + fields + "</div>" : '<p class="after">Se încarcă…</p>') +
+      '<p class="after">Termostat ' + (r.climate ? '<span class="mono">' + esc(r.climate) + "</span> · " + esc(rangeText(r)) : "propriu: niciunul") + "</p>";
+  }
+
   // Live state of the thermostat, read-only.
   var ACTION = { idle: "inactiv", heating: "încălzește", cooling: "răcește", off: "oprit", drying: "dezumidifică", fan: "ventilează", preheating: "preîncălzește" };
   var MODE_LABEL = { off: "Oprit", heat: "Încălzire", cool: "Răcire", auto: "Automat", heat_cool: "Încălzire / răcire", dry: "Uscare", fan_only: "Ventilație" };
@@ -286,13 +373,8 @@
       (r.planned ? " · " + r.planned + " perioade planificate" : "") + "</div>";
   }
 
-  // ------------------------------------------------------------ tab: heating
+  // ------------------------------------------------------------ heating
   var PENDING = {}, TIMERS = {};
-  function heatTab(r) {
-    return '<section class="psec">' + manualBlock(r) + "</section>" +
-      '<section class="psec">' + climateBlock(r) + "</section>" + '<section class="psec">' + maintainBlock(r) + "</section>" +
-      '<p class="p-foot">Centrala, circuitul și senzorul camerei se aleg în <a href="#plant">Instalație → Camere</a>.</p>';
-  }
   // The room's saved settings: what the controls change, applied now and restored after events/timers.
   function climateBlock(r) {
     var head = '<h3 class="plbl">După evenimente și încălzire manuală</h3>';
@@ -358,7 +440,7 @@
       '<button type="button" ' + attr + '="' + esc(id) + '" data-dir="1"' + (v >= hi ? " disabled" : "") + ' aria-label="Mai mult">+</button></div>';
   }
   function manualBlock(r) {
-    var head = '<h3 class="plbl">Încălzire manuală</h3>';
+    var head = "";
     if (!r.climate || !r.available) return head + '<p class="after">' + (r.climate ? "Termostat indisponibil." : "Camera nu are termostat propriu.") + "</p>";
     var h = r.hold, id = esc(r.id), dis = HBUSY[r.id] ? " disabled" : "", out;
     if (h) {
@@ -531,18 +613,17 @@
     MTIMERS[id] = setTimeout(function () { saveMaintain(id, MPEND[id]); }, 700);
   }
 
-  // ------------------------------------------------------------ tab: program
-  function programTab(r) {
+  // ------------------------------------------------------------ program
+  function programBody(r) {
     var evs = (r.events || []).map(function (e) {
       var d = new Date(e.start);
       return '<li class="ev"><span class="ev-day"><small>' + esc(d.toLocaleDateString("ro-RO", { weekday: "short", day: "numeric", timeZone: TZ })) + "</small><b>" + hm(e.start) + "</b></span>" +
         '<span class="ev-txt"><b>' + esc(e.summary || "(fără titlu)") + "</b><small>până la " + hm(e.end) + " · ținta " + num(e.target) + " °C" +
         (e.precondition_start ? " · preîncălzire de la <b>" + when2(e.precondition_start) + "</b>" : "") + "</small></span></li>";
     }).join("");
-    return '<section class="psec"><h3 class="plbl">Următoarele evenimente</h3>' +
-      (evs ? '<ul class="evs">' + evs + "</ul>" : '<p class="after">' + (r.calendar ? "Niciun eveniment cu oră în calendar." : "Camera nu are calendar.") + "</p>") +
-      '<p class="after">Calendar: <span class="mono">' + esc(r.calendar || "–") + "</span></p></section>" +
-      '<section class="psec"><h3 class="plbl">Preîncălzire</h3>' + leadBlock(r) + "</section>";
+    return (evs ? '<ul class="evs">' + evs + "</ul>" : '<p class="after">' + (r.calendar ? "Niciun eveniment cu oră în calendar." : "Camera nu are calendar.") + "</p>") +
+      '<p class="after">Calendar: <span class="mono">' + esc(r.calendar || "–") + "</span></p>" +
+      '<div class="psub"><h3 class="plbl">Preîncălzire</h3>' + leadBlock(r) + "</div>";
   }
   // Pre-heat lead before each calendar event, set per room here (events don't carry one).
   function leadBlock(r) {
@@ -554,20 +635,22 @@
       '</div><p class="after">Folosește ' + esc(src) + ".</p>";
   }
 
-  // ------------------------------------------------------------ tab: guest access
+  // ------------------------------------------------------------ guest access
   var CODE_KIND = { random: "aleator", readable: "ușor de citit", custom: "personalizat" };
-  function accessTab(r) {
+  function accessBody(r) {
     var code = r.url.split("/").pop();
-    return '<section class="psec p-qr"><a href="print?auto=1&room=' + encodeURIComponent(r.id) + '" target="_blank" rel="noopener" aria-label="Printează codul QR">' +
+    return '<div class="p-qr"><a href="print?auto=1&room=' + encodeURIComponent(r.id) + '" target="_blank" rel="noopener" aria-label="Printează codul QR">' +
         '<img class="qr" alt="Cod QR" src="qr/' + encodeURIComponent(r.id) + ".svg?g=" + r.generation + "&c=" + encodeURIComponent(code) + '"></a>' +
-      '<div class="p-qr-txt"><span class="url">' + esc(r.url) + "</span>" +
+      '<div class="p-qr-txt"><a class="url" href="' + esc(r.url) + '" target="_blank" rel="noopener">' + esc(r.url) + "</a>" +
         '<span class="after">Cod ' + esc(CODE_KIND[r.code_kind] || CODE_KIND.random) + " · " + r.open_pages + (r.open_pages === 1 ? " pagină deschisă" : " pagini deschise") + " acum</span>" +
         (r.code_kind !== "random" && !r.pin_enabled ? '<span class="issue">Link ușor de ghicit: setează un PIN</span>' : "") +
-        '<div class="btns"><a class="button small" href="print?auto=1&room=' + encodeURIComponent(r.id) + '" target="_blank" rel="noopener">Printează</a>' +
+        '<div class="btns"><a class="button small primary" href="' + esc(r.url) + '" target="_blank" rel="noopener">Deschide pagina</a>' +
+          '<button type="button" class="small" data-copy="' + esc(r.url) + '">Copiază linkul</button>' +
+          '<a class="button small" href="print?auto=1&room=' + encodeURIComponent(r.id) + '" target="_blank" rel="noopener">Printează</a>' +
         '<button type="button" class="small" data-code="' + esc(r.id) + '" data-current="' + esc(r.code_kind !== "random" ? code : "") + '">Cod personalizat</button>' +
         (r.readable_codes && r.code_kind !== "readable" ? '<button type="button" class="small" data-readable="' + esc(r.id) + '">Cod ușor de citit</button>' : "") +
-        '<button type="button" class="small" data-rotate="' + esc(r.id) + '">Cod aleator nou</button></div></div></section>' +
-      '<section class="psec plist">' +
+        '<button type="button" class="small" data-rotate="' + esc(r.id) + '">Cod aleator nou</button></div></div></div>' +
+      '<div class="plist">' +
         '<div class="pline"><div><b>PIN</b><small>' + (r.pin_enabled ? "Activ: oaspeții îl introduc o dată pe telefon" : "Inactiv: oricine are codul QR poate schimba temperatura") + "</small></div>" +
           '<div class="btns"><button type="button" class="small" data-pin="' + esc(r.id) + '">' + (r.pin_enabled ? "Schimbă" : "Setează PIN") + "</button>" +
           (r.pin_enabled ? '<button type="button" class="small" data-nopin="' + esc(r.id) + '">Șterge</button>' : "") + "</div></div>" +
@@ -575,7 +658,7 @@
           '<span class="switch"><input type="checkbox" data-vo="' + esc(r.id) + '"' + (r.view_only ? " checked" : "") + "><span></span></span></label>" +
         '<div class="pline"><div><b>Text la printare</b><small>' + (esc(r.print_caption) || "(niciunul)") + (r.own_caption ? " · doar această cameră" : "") + "</small></div>" +
           '<button type="button" class="small" data-caption="' + esc(r.id) + '">Modifică</button></div>' +
-      '</section><p class="p-foot mono">' + esc(r.id) + "</p>";
+      '</div><p class="p-foot mono">' + esc(r.id) + "</p>";
   }
 
   // ------------------------------------------------------------ saving
@@ -605,6 +688,15 @@
     });
   }
   document.addEventListener("change", function (ev) {
+    var pf = ev.target.closest("#room-panel [data-field]");
+    if (pf && window.Plant) {
+      var fid = pf.getAttribute("data-room"), fr = roomById(fid);
+      pf.disabled = true;
+      return Plant.save(fid, pf.getAttribute("data-field"), pf.value === "" ? null : pf.value).then(function () {
+        flash((fr ? fr.name : fid) + ": salvat");
+        return load();
+      }).catch(function (e) { flash((fr ? fr.name : fid) + ": " + e.message); renderRooms(fid); });
+    }
     var li = ev.target.closest("input[data-lead]");
     if (li) {
       var lid = li.getAttribute("data-lead"), lr = roomById(lid), raw = li.value.trim();
@@ -682,7 +774,8 @@
     event_end: "sfârșit de eveniment", event_removed: "eveniment șters", timer: "timer", stopped: "oprit", preheat: "preîncălzire",
     preheat_warm: "cald înainte de eveniment", event: "eveniment", event_no_sensor: "eveniment fără senzor", frost: "antiîngheț",
     setback: "temperatura minimă de așteptare", coast: "oprire anticipată", test_a: "test A", test_b: "test B", idle: "nimic de încălzit",
-    automation_on: "o automatizare preluată a fost repornită", maintain: "Eco", manual: "încălzire manuală"
+    automation_on: "o automatizare preluată a fost repornită", maintain: "Eco", manual: "încălzire manuală",
+    paused: "destul de cald"
   };
   var FIELD = { boiler: "centrală", circuit: "circuit", valve: "robinet", temperature: "senzor", category: "încălzire", comfort: "confort" };
   function reason(r) { return REASON[r] || String(r || "").replace(/_/g, " "); }
@@ -702,6 +795,9 @@
       case "heating_until": return "Încălzirea manuală se oprește acum la " + hm(a.until);
       case "heating_planned": return "Planificat " + hm(a.start) + "–" + hm(a.until) + ", " + num(a.new) + " °C";
       case "heating_plan_cancelled": return "Perioadă planificată ștearsă";
+      case "heating_paused": return "Încălzire oprită pentru „" + esc(a.summary || "eveniment") + "” până la " + hm(a.until) + (a.client === "admin" ? "" : " (oaspeți)");
+      case "heating_resumed": return "Încălzirea a pornit din nou (" + (a.reason === "cold" ? "camera s-a răcit" : a.reason === "timer" ? "ora aleasă a trecut"
+        : a.client === "admin" ? "din administrare" : "de oaspeți") + ")";
       case "event_on": return "Termostat la " + num(a.new) + " °C pentru " + esc(a.summary || "eveniment");
       case "heating_target": return "Încălzire manuală la " + num(a.new) + " °C, până la " + hm(a.until);
       case "default_temperature": return "Setările camerei: " + num(a.old) + " → " + num(a.new) + " °C (după încălzirea manuală)";
@@ -749,6 +845,10 @@
       fetch("api/rooms").then(function (r) { return r.json(); }).then(function (rooms) {
         ROOMS = rooms;
         if (!TESTS[FILTER]) FILTER = "all";
+        if (window.Plant && Date.now() - PLANT_AT > 60000) {
+          PLANT_AT = Date.now();
+          Plant.refresh().then(function () { renderRooms(SEL); }).catch(function () { PLANT_AT = 0; });
+        }
         renderRooms();
         $("#empty").hidden = rooms.length > 0;
         $(".rooms-wrap").hidden = rooms.length === 0;
@@ -816,8 +916,22 @@
     var ob = ev.target.closest("button[data-open]");
     if (ob) return openRoom(ob.getAttribute("data-open"));
     if (ev.target.closest("[data-close]")) return closeRoom(false);
-    var tab = ev.target.closest("button[data-tab]");
-    if (tab) { TAB = tab.getAttribute("data-tab"); remember("rcp-admin-tab", TAB); return renderPanel(); }
+    var jb = ev.target.closest("button[data-jump]");
+    if (jb) return jump(jb.getAttribute("data-jump"));
+    var pb = ev.target.closest("button[data-pause]");
+    if (pb) {
+      var pid = pb.getAttribute("data-room"), pact = pb.getAttribute("data-pause");
+      if (pact === "resume") return holdSend(pid, { action: "resume" }, function () { return "încălzirea a pornit din nou"; });
+      return holdSend(pid, pact === "hour" ? { action: "pause", minutes: 60 } : { action: "pause" }, function (row) {
+        return "încălzire oprită până la " + hm(row.pause.until);
+      });
+    }
+    var cp = ev.target.closest("button[data-copy]");
+    if (cp) {
+      var url = cp.getAttribute("data-copy");
+      return (navigator.clipboard ? navigator.clipboard.writeText(url) : Promise.reject()).then(function () { flash("Link copiat"); },
+        function () { flash(url); });
+    }
     var menu = $("#all-menu");
     if (menu.open && !menu.contains(ev.target)) menu.open = false;
     if (ev.target.closest(".menu-pop button")) menu.open = false;

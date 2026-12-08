@@ -28,7 +28,8 @@ HOLD_ERRORS = {
     "end_before_start": "Ora de sfârșit trebuie să fie după ora de început.", "too_short": "Durata minimă este 5 minute.",
     "overlap": "Se suprapune cu o altă perioadă programată.", "too_many": "Sunt deja prea multe perioade programate.",
     "too_far": "Poți programa doar în următoarele 24 de ore.", "no_active": "Încălzirea manuală nu mai este pornită.",
-    "not_found": "Perioada nu mai există.",
+    "not_found": "Perioada nu mai există.", "no_event": "Nu e niciun eveniment în desfășurare.",
+    "not_paused": "Încălzirea nu mai este oprită.",
 }
 
 
@@ -378,6 +379,8 @@ def build_admin_app(portal: Portal) -> web.Application:
             "own_caption": portal.has_own_caption(rid),
             "default_lead_minutes": portal.default_lead_minutes(),
             "next_event": timed[0] if timed else None,
+            "event_now": snap["event_now"],
+            "pause": snap["pause"],
             "events": timed[:5],
             "open_pages": portal.watcher_count(rid),
             "pin_enabled": portal.pins.enabled(rid),

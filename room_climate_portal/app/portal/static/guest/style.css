@@ -188,3 +188,14 @@ a{color:inherit;text-decoration:none}
 .viewonly{display:flex;align-items:center;gap:8px;margin:0 0 12px;padding:12px 14px;border-radius:14px;background:var(--track);color:var(--muted);font-size:13.5px;font-weight:500}
 .viewonly svg{flex:none}
 .ctrl .btn[hidden]{display:flex!important;visibility:hidden}
+/* "Warm enough?": stop the heating of the running event */
+.pause.on{background:var(--heat-soft);border-color:color-mix(in srgb,var(--heat) 30%,transparent)}
+.pause-ic{width:40px;height:40px;border-radius:50%;background:var(--ok-soft);display:flex;align-items:center;justify-content:center;flex:none}
+.pause-ic svg{stroke:var(--ok)}
+.pause.on .pause-ic{background:var(--card)}
+.pause.on .pause-ic svg{stroke:var(--heat-ink)}
+.pause .t{font-weight:700;font-size:16px}
+.pause .m{font-size:13px;color:var(--muted);margin-top:2px}
+.pause .hbtns button{padding:14px 6px;font-size:15px}
+.pause .hbtns button.dark{flex:2;background:var(--ink);border-color:var(--ink);color:var(--bg)}
+.pause .hbtns button:disabled{opacity:.45;cursor:default}

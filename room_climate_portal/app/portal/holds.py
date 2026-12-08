@@ -60,6 +60,12 @@ class DefaultsStore:
         self._save()
         return entry
 
+    def remove(self, room_id: str) -> dict | None:
+        entry = self.data.pop(room_id, None)
+        if entry is not None:
+            self._save()
+        return entry
+
     def clear(self, room_id: str, *keys: str) -> dict:
         entry = dict(self.data.get(room_id) or {})
         for k in keys:

@@ -2,6 +2,7 @@
 import asyncio
 import json
 import time
+from datetime import datetime, timedelta
 
 import aiohttp
 import pytest
@@ -979,3 +980,66 @@ async def test_frost_is_only_an_alert(env):
     await portal.log_tick()
     d = portal.decisions["climate.sala_plen1"]
     assert d.open and d.reason == "maintain"
+
+
+async def test_warm_enough_pauses_the_running_event(env):
+    fake, portal, guest, admin = env
+    await admin.post("/api/plant/rooms/camera_204", json={"circuit": "climate.sala_plen1", "temperature": "sensor.camera_101_temperature"})
+    now = datetime.now(portal.tz)
+    ev = {"summary": "Curs yoga", "all_day": False, "start": (now - timedelta(minutes=30)).isoformat(),
+          "end": (now + timedelta(minutes=90)).isoformat(), "precondition_start": (now - timedelta(minutes=60)).isoformat(),
+          "target": 22.0, "target_set": True}
+    portal.schedules["camera_204"] = [ev]
+    await fake.set_state("sensor.camera_101_temperature", "21.2", {"device_class": "temperature"})
+    await asyncio.sleep(0.1)
+    tok = portal.tokens.token_for("camera_204")
+    data = await (await guest.get(f"/camera/api/{tok}")).json()
+    assert data["event_now"]["summary"] == "Curs yoga" and data["pause"] is None
+    # No event running in camera_101: nothing to pause.
+    r = await guest.post(f"/camera/api/{portal.tokens.token_for('camera_101')}/hold", json={"action": "pause"})
+    assert r.status == 400 and (await r.json())["error"] == "no_event"
+
+    # The guests stop it until the event ends: the room asks the circuit for nothing.
+    r = await guest.post(f"/camera/api/{tok}/hold", json={"action": "pause"})
+    assert r.status == 200
+    room = (await r.json())["room"]
+    assert room["pause"]["until"] == ev["end"] and room["pause"]["by"] == "guest" and room["pause"]["resume_below"] == 20.0
+    assert any(a["action"] == "heating_paused" for a in portal.audit.tail(5))
+    await portal.log_tick()
+    need = next(n for n in portal.decisions["climate.sala_plen1"].rooms if n.room == "camera_204")
+    assert not need.heat and need.reason == "paused"
+    row = next(x for x in await (await admin.get("/api/rooms")).json() if x["id"] == "camera_204")
+    assert row["pause"]["summary"] == "Curs yoga"
+
+    # The admin starts it again: the thermostat goes back to the event's target.
+    r = await admin.post("/api/rooms/camera_204/hold", json={"action": "resume"})
+    assert r.status == 200 and (await r.json())["pause"] is None
+    assert fake.states["climate.camera_204"]["attributes"]["temperature"] == 22
+    assert any(a["action"] == "heating_resumed" and a["reason"] == "manual" for a in portal.audit.tail(5))
+    r = await admin.post("/api/rooms/camera_204/hold", json={"action": "resume"})
+    assert r.status == 400
+
+    # "Only 1 h", then the room cools 2 °C under the target: it heats again by itself.
+    portal._last_change.clear()  # guests: one change per room every few seconds
+    r = await guest.post(f"/camera/api/{tok}/hold", json={"action": "pause", "minutes": 60})
+    until = datetime.fromisoformat((await r.json())["room"]["pause"]["until"])
+    assert abs((until - now).total_seconds() - 3600) < 120
+    await fake.set_state("sensor.camera_101_temperature", "19.9", {"device_class": "temperature"})
+    await asyncio.sleep(0.1)
+    await portal.process_holds()
+    assert portal.pauses.get("camera_204") is None
+    assert any(a["action"] == "heating_resumed" and a["reason"] == "cold" for a in portal.audit.tail(5))
+
+    # A pause ends by itself with its event.
+    portal._last_change.clear()
+    await guest.post(f"/camera/api/{tok}/hold", json={"action": "pause"})
+    portal.schedules["camera_204"] = [dict(ev, end=(now - timedelta(minutes=1)).isoformat())]
+    await portal.process_holds()
+    assert portal.pauses.get("camera_204") is None
+
+    # View-only rooms cannot pause.
+    portal.schedules["camera_204"] = [ev]
+    await admin.post("/api/rooms/camera_204/view_only", json={"view_only": True})
+    portal._last_change.clear()
+    r = await guest.post(f"/camera/api/{tok}/hold", json={"action": "pause"})
+    assert r.status == 403

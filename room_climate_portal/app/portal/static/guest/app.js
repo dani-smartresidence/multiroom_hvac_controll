@@ -47,7 +47,13 @@
       e_too_long: "Cel mult {h} h odată.", e_end_before_start: "Ora de sfârșit trebuie să fie după ora de început.",
       e_overlap: "Se suprapune cu o altă perioadă programată.", e_too_many: "Sunt deja prea multe perioade programate.",
       e_too_far: "Puteți programa doar în următoarele 24 de ore.", e_too_short: "Durata minimă este 5 minute.",
-      e_bad_time: "Alegeți o oră validă.", e_no_active: "Încălzirea manuală nu mai este pornită.", e_hold: "Nu s-a putut salva."
+      e_bad_time: "Alegeți o oră validă.", e_no_active: "Încălzirea manuală nu mai este pornită.", e_hold: "Nu s-a putut salva.",
+      pause_title: "E destul de cald?", pause_msg: "Opriți încălzirea pentru „{summary}”. Pornește singură dacă temperatura scade sub {t} °C.",
+      pause_until: "Oprește până la {time}", pause_hour: "Doar 1 h",
+      paused_title: "Încălzirea e oprită până la {time}", paused_msg: "Pornește singură dacă temperatura scade sub {t} °C.",
+      paused_by_admin: "Oprită de administrator.", resume: "Pornește din nou",
+      ok_paused: "Încălzirea s-a oprit până la <b>{time}</b>", ok_resumed: "Încălzirea a pornit din nou",
+      e_no_event: "Nu e niciun eveniment în desfășurare.", e_not_paused: "Încălzirea nu mai este oprită."
     },
     en: {
       loading: "Loading…", live: "Live", offline: "Reconnecting…", target: "Target", now: "Now",
@@ -93,7 +99,13 @@
       e_too_long: "At most {h} h at a time.", e_end_before_start: "The end time must be after the start time.",
       e_overlap: "It overlaps another planned period.", e_too_many: "There are already too many planned periods.",
       e_too_far: "You can only plan within the next 24 hours.", e_too_short: "The minimum is 5 minutes.",
-      e_bad_time: "Choose a valid time.", e_no_active: "Manual heating is no longer on.", e_hold: "Could not save."
+      e_bad_time: "Choose a valid time.", e_no_active: "Manual heating is no longer on.", e_hold: "Could not save.",
+      pause_title: "Warm enough?", pause_msg: "Stop the heating for “{summary}”. It starts again by itself if the room drops below {t} °C.",
+      pause_until: "Stop until {time}", pause_hour: "Just 1 h",
+      paused_title: "Heating stopped until {time}", paused_msg: "It starts again by itself if the room drops below {t} °C.",
+      paused_by_admin: "Stopped by the staff.", resume: "Heat again",
+      ok_paused: "Heating stopped until <b>{time}</b>", ok_resumed: "Heating is on again",
+      e_no_event: "No event is running now.", e_not_paused: "The heating is no longer stopped."
     }
   };
 
@@ -542,7 +554,49 @@
     });
   }
 
+  // "Warm enough?": stop the heating of the event running now; shown only while the room heats for it.
+  var PAUSE_IC = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" aria-hidden="true">' +
+    '<path d="M12 2c2 4 6 6 6 11a6 6 0 0 1-12 0c0-3 2-5 3-7 1 2 2 3 3 3 0-3-1-5 0-7z"/><path d="M3 3l18 18"/></svg>';
+  var PAUSED_IC = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke-width="2.2" aria-hidden="true">' +
+    '<rect x="7" y="6" width="3.5" height="12" rx="1"/><rect x="13.5" y="6" width="3.5" height="12" rx="1"/></svg>';
+  function renderPause() {
+    var p = room.pause, ev = room.event_now, c = room.climate, box = $("pause");
+    var show = !room.view_only && (p || (ev && c.heating_on && !activeHold()));
+    box.hidden = !show;
+    if (!show) return;
+    box.classList.toggle("on", !p);
+    var key, btns;
+    if (p) {
+      $("pause-ic").innerHTML = PAUSED_IC;
+      $("pause-title").textContent = t("paused_title", { time: fmtTime(p.until) });
+      $("pause-msg").textContent = (p.by === "admin" ? t("paused_by_admin") + " " : "") + t("paused_msg", { t: fmtT(p.resume_below) });
+      key = "resume|" + lang;
+      btns = '<button type="button" class="pri" data-pause="resume">' + esc(t("resume")) + "</button>";
+    } else {
+      $("pause-ic").innerHTML = PAUSE_IC;
+      $("pause-title").textContent = t("pause_title");
+      $("pause-msg").textContent = t("pause_msg", { summary: ev.summary || t("event"), t: fmtT(ev.resume_below) });
+      var long = new Date(ev.end) - Date.now() > 65 * 60000;
+      key = "pause|" + ev.end + "|" + long + "|" + lang;
+      btns = '<button type="button" class="dark" data-pause="pause">' + esc(t("pause_until", { time: fmtTime(ev.end) })) + "</button>" +
+        (long ? '<button type="button" data-pause="hour">' + esc(t("pause_hour")) + "</button>" : "");
+    }
+    var bx = $("pause-btns");
+    if (bx.getAttribute("data-key") !== key) { bx.innerHTML = btns; bx.setAttribute("data-key", key); }
+    bx.querySelectorAll("button").forEach(function (b) { b.disabled = !room.connected || holdBusy; });
+  }
+  $("pause").addEventListener("click", function (ev) {
+    var b = ev.target.closest("button[data-pause]");
+    if (!b || b.disabled) return;
+    var act = b.getAttribute("data-pause");
+    if (act === "resume") holdPost({ action: "resume" }, function () { return t("ok_resumed"); });
+    else holdPost(act === "hour" ? { action: "pause", minutes: 60 } : { action: "pause" }, function (r) {
+      return r.pause ? t("ok_paused", { time: fmtTime(r.pause.until) }) : "";
+    });
+  });
+
   function renderHold() {
+    renderPause();
     $("hold").hidden = $("hold-sec").hidden = !!room.view_only;
     if (room.view_only) return;
     var c = room.climate, h = activeHold(), now = Date.now();

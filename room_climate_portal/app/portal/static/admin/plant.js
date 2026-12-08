@@ -585,6 +585,11 @@
     return summary + (open ? linkSettings(r) : "");
   }
   function linkSettings(r) {
+    return '<tr data-key="' + esc(r.room_id) + ':settings" class="lset"><td colspan="4"><div class="lgrid">' + linkFields(r) +
+      '<div class="mono muted lid">' + esc(r.room_id) + "</div></div></td></tr>";
+  }
+  // A room's boiler, circuit, valve, sensor, heating and comfort: here and on the room's page (Camere).
+  function linkFields(r, noComfort) {
     var boilers = opt("", "–", !r.boiler) + PLANT.boilers.map(function (b) { return opt(b.id, b.name, b.id === r.boiler); }).join("");
     var circuits = opt("", "–", !r.circuit) + PLANT.boilers.filter(function (b) { return !r.boiler || b.id === r.boiler; })
       .map(function (b) { return b.circuits.map(function (c) { return opt(c.entity_id, (r.boiler ? "" : b.name + " · ") + circuitLabel(c), c.entity_id === r.circuit); }).join(""); }).join("");
@@ -594,16 +599,28 @@
     var sensors = opt("", "–", !r.temperature) + sensorList.map(function (e) { return opt(e, sensorLabel(e), e === r.temperature); }).join("");
     var cats = Object.keys(CATEGORY).map(function (k) { return opt(k, CATEGORY[k], k === r.category); }).join("");
     function field(label, html) { return '<label class="lfield"><span>' + label + "</span>" + html + "</label>"; }
-    return '<tr data-key="' + esc(r.room_id) + ':settings" class="lset"><td colspan="4"><div class="lgrid">' +
-      field("Centrală", select(r, "boiler", boilers)) +
+    return field("Centrală", select(r, "boiler", boilers)) +
       field("Circuit", select(r, "circuit", circuits)) +
       field("Robinet", select(r, "valve", valves) + (r.valve ? '<small class="muted">' + (r.valve_open ? "deschis" : "închis") + "</small>" : "")) +
       field("Senzor de temperatură", select(r, "temperature", sensors)) +
-      field("Încălzire", select(r, "category", cats)) +
+      field("Încălzire", select(r, "category", cats)) + (noComfort ? "" :
       field("Confort", '<span><input type="number" step="0.1" min="5" max="30" data-room="' + esc(r.room_id) + '" data-field="comfort" value="' +
-        (r.comfort == null ? "" : r.comfort) + '" placeholder="' + num(PLANT.default_target) + '" aria-label="Confort ' + esc(r.name) + '"> °C</span>') +
-      '<div class="mono muted lid">' + esc(r.room_id) + "</div></div></td></tr>";
+        (r.comfort == null ? "" : r.comfort) + '" placeholder="' + num(PLANT.default_target) + '" aria-label="Confort ' + esc(r.name) + '"> °C</span>'));
   }
+  // The room page (admin.js) shows and saves the same settings.
+  window.Plant = {
+    refresh: function () { return fetch("api/plant").then(json).then(function (p) { PLANT = p; return p; }); },
+    room: function (id) { return PLANT ? PLANT.rooms.filter(function (x) { return x.room_id === id; })[0] || null : null; },
+    fields: function (id) { var r = window.Plant.room(id); return r ? linkFields(r, true) : null; },  // comfort: under Temperaturi
+    category: function (id) { var r = window.Plant.room(id); return r ? CATEGORY[r.category] : null; },
+    circuitName: function (id) { var r = window.Plant.room(id), c = r && r.circuit && circuitOf(r); return c ? c.circuit.name : null; },
+    defaultTarget: function () { return PLANT ? PLANT.default_target : null; },
+    save: function (id, field, value) {
+      var body = {};
+      body[field] = value;
+      return post("api/plant/rooms/" + encodeURIComponent(id), body).then(function (p) { PLANT = p; return p; });
+    }
+  };
   function saveLinkState() {
     try {
       sessionStorage.setItem("rcp-plant-filter", LINK_FILTER);
