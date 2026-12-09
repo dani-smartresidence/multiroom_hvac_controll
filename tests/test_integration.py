@@ -80,11 +80,11 @@ async def test_invalid_token_and_page(env):
 async def test_setpoint_clamped_and_rate_limited(env):
     fake, portal, guest, _ = env
     tok = portal.tokens.token_for("camera_204")
-    r = await guest.post(f"/camera/api/{tok}/setpoint", json={"temperature": 30})
+    r = await guest.post(f"/camera/api/{tok}/setpoint", json={"name": "Ana", "temperature": 30})
     assert r.status == 200 and (await r.json())["temperature"] == 25
     call = [c for c in fake.service_calls if c["service"] == "set_temperature"][-1]
     assert call["target"]["entity_id"] == "climate.camera_204" and call["service_data"]["temperature"] == 25
-    r = await guest.post(f"/camera/api/{tok}/setpoint", json={"temperature": 22})
+    r = await guest.post(f"/camera/api/{tok}/setpoint", json={"name": "Ana", "temperature": 22})
     assert r.status == 429
     await asyncio.sleep(0.1)
     assert portal.states["climate.camera_204"]["attributes"]["temperature"] == 25
@@ -94,7 +94,7 @@ async def test_setpoint_clamped_and_rate_limited(env):
 async def test_mode_change_blocked_by_default(env):
     _, portal, guest, _ = env
     tok = portal.tokens.token_for("camera_204")
-    r = await guest.post(f"/camera/api/{tok}/mode", json={"hvac_mode": "off"})
+    r = await guest.post(f"/camera/api/{tok}/mode", json={"name": "Ana", "hvac_mode": "off"})
     assert r.status == 403
 
 
@@ -162,12 +162,12 @@ async def test_pin_flow(env):
     assert r.status == 401
     body = await r.json()
     assert body["error"] == "pin_required" and body["name"] == "Camera 204"
-    assert (await guest.post(f"/camera/api/{tok}/setpoint", json={"temperature": 22})).status == 401
+    assert (await guest.post(f"/camera/api/{tok}/setpoint", json={"name": "Ana", "temperature": 22})).status == 401
     assert (await guest.get(f"/camera/api/{tok}/stream")).status == 401
 
-    r = await guest.post(f"/camera/api/{tok}/pin", json={"pin": "0000"})
+    r = await guest.post(f"/camera/api/{tok}/pin", json={"name": "Ana", "pin": "0000"})
     assert r.status == 403 and (await r.json())["attempts_left"] == 4
-    r = await guest.post(f"/camera/api/{tok}/pin", json={"pin": "4821"})
+    r = await guest.post(f"/camera/api/{tok}/pin", json={"name": "Ana", "pin": "4821"})
     assert r.status == 200
     cookie = r.headers["Set-Cookie"]
     assert "HttpOnly" in cookie and "Path=/camera/" in cookie and "SameSite=Strict" in cookie
@@ -186,10 +186,10 @@ async def test_pin_lockout(env):
     tok = portal.tokens.token_for("camera_101")
     await admin.post("/api/rooms/camera_101/pin", json={"pin": "123456"})
     for _ in range(4):
-        assert (await guest.post(f"/camera/api/{tok}/pin", json={"pin": "000000"})).status == 403
-    r = await guest.post(f"/camera/api/{tok}/pin", json={"pin": "000000"})
+        assert (await guest.post(f"/camera/api/{tok}/pin", json={"name": "Ana", "pin": "000000"})).status == 403
+    r = await guest.post(f"/camera/api/{tok}/pin", json={"name": "Ana", "pin": "000000"})
     assert r.status == 429
-    r = await guest.post(f"/camera/api/{tok}/pin", json={"pin": "123456"})
+    r = await guest.post(f"/camera/api/{tok}/pin", json={"name": "Ana", "pin": "123456"})
     assert r.status == 429 and (await r.json())["retry_after"] > 0
 
 
@@ -235,7 +235,7 @@ async def test_setpoint_starts_manual_heating_that_turns_off(env):
     await fake.set_state("climate.camera_102", "off", fake.states["climate.camera_102"]["attributes"])
     await asyncio.sleep(0.1)
     tok = portal.tokens.token_for("camera_102")
-    r = await guest.post(f"/camera/api/{tok}/setpoint", json={"temperature": 22})
+    r = await guest.post(f"/camera/api/{tok}/setpoint", json={"name": "Ana", "temperature": 22})
     assert r.status == 200
     call = [c for c in fake.service_calls if c["service"] == "set_temperature"][-1]
     assert call["service_data"] == {"temperature": 22, "hvac_mode": "heat"}  # switched on from off
@@ -257,36 +257,36 @@ async def test_hold_actions(env):
     fake, portal, guest, _ = env
     tok = portal.tokens.token_for("camera_102")
     url = f"/camera/api/{tok}/hold"
-    r = await guest.post(url, json={"action": "start", "minutes": 60, "temperature": 23})
+    r = await guest.post(url, json={"name": "Ana", "action": "start", "minutes": 60, "temperature": 23})
     assert r.status == 200
     room = (await r.json())["room"]
     h = room["holds"][0]
     assert h["target"] == 23 and h["kind"] == "manual"
     end1 = datetime.fromisoformat(h["end"])
-    r = await guest.post(url, json={"action": "extend", "minutes": 30})
+    r = await guest.post(url, json={"name": "Ana", "action": "extend", "minutes": 30})
     end2 = datetime.fromisoformat((await r.json())["room"]["holds"][0]["end"])
     assert end2 - end1 == timedelta(minutes=30)
     target = (datetime.now(portal.tz) + timedelta(hours=3)).strftime("%H:%M")
-    r = await guest.post(url, json={"action": "until", "until": target})
+    r = await guest.post(url, json={"name": "Ana", "action": "until", "until": target})
     assert (await r.json())["room"]["holds"][0]["end"][11:16] == target
-    r = await guest.post(url, json={"action": "extend", "minutes": 60 * 20})
+    r = await guest.post(url, json={"name": "Ana", "action": "extend", "minutes": 60 * 20})
     assert r.status == 400 and (await r.json())["error"] == "too_long"
-    r = await guest.post(url, json={"action": "bogus"})
+    r = await guest.post(url, json={"name": "Ana", "action": "bogus"})
     assert r.status == 400
 
     await asyncio.sleep(3.1)  # rate limit between thermostat changes
-    r = await guest.post(url, json={"action": "stop"})
+    r = await guest.post(url, json={"name": "Ana", "action": "stop"})
     assert r.status == 200 and (await r.json())["room"]["holds"] == []
     await asyncio.sleep(0.1)
     assert fake.states["climate.camera_102"]["state"] == "off"
 
     start = (datetime.now(portal.tz) + timedelta(hours=1)).strftime("%H:%M")
     end = (datetime.now(portal.tz) + timedelta(hours=2)).strftime("%H:%M")
-    r = await guest.post(url, json={"action": "plan", "start": start, "until": end, "temperature": 21.5})
+    r = await guest.post(url, json={"name": "Ana", "action": "plan", "start": start, "until": end, "temperature": 21.5})
     assert r.status == 200
     planned = (await r.json())["room"]["holds"][0]
     assert not planned["active"] and planned["kind"] == "planned"
-    r = await guest.post(url, json={"action": "plan", "start": start, "until": end})
+    r = await guest.post(url, json={"name": "Ana", "action": "plan", "start": start, "until": end})
     assert (await r.json())["error"] == "overlap"
 
     # The planned period starts: heating turns on at its temperature.
@@ -297,9 +297,9 @@ async def test_hold_actions(env):
     st = fake.states["climate.camera_102"]
     assert st["state"] == "heat" and st["attributes"]["temperature"] == 21.5
 
-    r = await guest.post(url, json={"action": "plan", "start": start, "until": end})
+    r = await guest.post(url, json={"name": "Ana", "action": "plan", "start": start, "until": end})
     pid = [h for h in (await r.json())["room"]["holds"] if not h["active"]][0]["id"]
-    r = await guest.post(url, json={"action": "cancel", "id": pid})
+    r = await guest.post(url, json={"name": "Ana", "action": "cancel", "id": pid})
     assert [h["id"] for h in (await r.json())["room"]["holds"]] == [planned["id"]]
 
 
@@ -307,7 +307,7 @@ async def test_hold_end_keeps_heating_during_event(env):
     fake, portal, guest, _ = env
     # camera_204 is preconditioning for an event that starts in 29 min (lead 120 min).
     tok = portal.tokens.token_for("camera_204")
-    r = await guest.post(f"/camera/api/{tok}/hold", json={"action": "start", "minutes": 30})
+    r = await guest.post(f"/camera/api/{tok}/hold", json={"name": "Ana", "action": "start", "minutes": 30})
     assert r.status == 200
     _set_end(portal, "camera_204", -1)
     await portal.process_holds()
@@ -323,14 +323,14 @@ async def test_hold_needs_pin(env):
     r = await admin.post(f"/api/rooms/{rid}/pin", json={"pin": "4321"})
     assert r.status == 200
     tok = portal.tokens.token_for(rid)
-    r = await guest.post(f"/camera/api/{tok}/hold", json={"action": "start"})
+    r = await guest.post(f"/camera/api/{tok}/hold", json={"name": "Ana", "action": "start"})
     assert r.status == 401
 
 
 async def test_admin_rooms_show_hold(env):
     _, portal, guest, admin = env
     tok = portal.tokens.token_for("camera_102")
-    await guest.post(f"/camera/api/{tok}/hold", json={"action": "start", "minutes": 60})
+    await guest.post(f"/camera/api/{tok}/hold", json={"name": "Ana", "action": "start", "minutes": 60})
     rows = {r["id"]: r for r in await (await admin.get("/api/rooms")).json()}
     assert rows["camera_102"]["hold"]["active"] and rows["camera_102"]["planned"] == 0
     assert rows["camera_204"]["hold"] is None
@@ -356,7 +356,7 @@ async def test_admin_sets_temperature_and_mode(env):
     assert r.status == 400
     # Guests still cannot change the mode.
     tok = portal.tokens.token_for("camera_204")
-    assert (await guest.post(f"/camera/api/{tok}/mode", json={"hvac_mode": "heat"})).status == 403
+    assert (await guest.post(f"/camera/api/{tok}/mode", json={"name": "Ana", "hvac_mode": "heat"})).status == 403
 
 
 async def test_timer_end_restores_admin_settings(env):
@@ -365,7 +365,7 @@ async def test_timer_end_restores_admin_settings(env):
     row = await (await admin.post("/api/rooms/camera_102/mode", json={"hvac_mode": "heat"})).json()
     assert row["default"] == {"hvac_mode": "heat", "temperature": 19}
     tok = portal.tokens.token_for("camera_102")
-    await guest.post(f"/camera/api/{tok}/hold", json={"action": "start", "minutes": 60, "temperature": 23})
+    await guest.post(f"/camera/api/{tok}/hold", json={"name": "Ana", "action": "start", "minutes": 60, "temperature": 23})
     await asyncio.sleep(0.1)
     assert fake.states["climate.camera_102"]["attributes"]["temperature"] == 23
     _set_end(portal, "camera_102", -1)
@@ -408,7 +408,7 @@ async def test_admin_preset_and_restore(env):
     # Manual heating, then the timer ends: back to the away preset (room settings mode).
     portal.options.manual_end = "room_settings"
     tok = portal.tokens.token_for("camera_101")
-    await guest.post(f"/camera/api/{tok}/hold", json={"action": "start", "minutes": 60, "temperature": 23})
+    await guest.post(f"/camera/api/{tok}/hold", json={"name": "Ana", "action": "start", "minutes": 60, "temperature": 23})
     await asyncio.sleep(0.1)
     await fake.set_state("climate.camera_101_trv", "heat", dict(fake.states["climate.camera_101_trv"]["attributes"], preset_mode="none"))
     await asyncio.sleep(0.1)
@@ -433,7 +433,7 @@ async def test_restore_keeps_admin_temperature_over_preset(env):
     assert attrs["preset_mode"] == "away" and attrs["temperature"] == 18.4
     portal.options.manual_end = "room_settings"
     tok = portal.tokens.token_for("camera_101")
-    await guest.post(f"/camera/api/{tok}/hold", json={"action": "start", "minutes": 60, "temperature": 23})
+    await guest.post(f"/camera/api/{tok}/hold", json={"name": "Ana", "action": "start", "minutes": 60, "temperature": 23})
     _set_end(portal, "camera_101", -1)
     await portal.process_holds()
     await asyncio.sleep(0.1)
@@ -468,7 +468,7 @@ async def test_admin_manual_heating(env):
     assert fake.states["climate.camera_102"]["attributes"]["temperature"] == 22.4
     # Guests cannot use the admin-only action.
     tok = portal.tokens.token_for("camera_102")
-    assert (await guest.post(f"/camera/api/{tok}/hold", json={"action": "target", "temperature": 25})).status == 400
+    assert (await guest.post(f"/camera/api/{tok}/hold", json={"name": "Ana", "action": "target", "temperature": 25})).status == 400
     r = await admin.post(url, json={"action": "until", "until": "99:00"})
     assert r.status == 400 and "oră" in (await r.json())["error"]
     row = await (await admin.post(url, json={"action": "stop"})).json()
@@ -493,29 +493,29 @@ async def test_guest_presets_and_no_off(env):
     assert (await (await guest.get(f"/camera/api/{portal.tokens.token_for('camera_204')}")).json())["guest_presets"] == []
     # Thermostat off (set by the admin): Încălzire turns heating on with the home preset and starts manual heating.
     await admin.post("/api/rooms/camera_101/mode", json={"hvac_mode": "off"})
-    r = await guest.post(f"/camera/api/{tok}/preset", json={"preset": "heat"})
+    r = await guest.post(f"/camera/api/{tok}/preset", json={"name": "Ana", "preset": "heat"})
     assert r.status == 200
     await asyncio.sleep(0.1)
     st = fake.states["climate.camera_101_trv"]
     assert st["state"] == "heat" and st["attributes"]["preset_mode"] == "home"
     assert portal.holds.active("camera_101")["kind"] == "manual"
     await asyncio.sleep(3.1)
-    r = await guest.post(f"/camera/api/{tok}/preset", json={"preset": "eco"})
+    r = await guest.post(f"/camera/api/{tok}/preset", json={"name": "Ana", "preset": "eco"})
     assert r.status == 200 and portal.holds.active("camera_101") is None
     await asyncio.sleep(0.1)
     assert fake.states["climate.camera_101_trv"]["attributes"]["preset_mode"] == "away"
     assert fake.states["climate.camera_101_trv"]["state"] == "heat"
-    assert (await guest.post(f"/camera/api/{tok}/preset", json={"preset": "off"})).status == 400
+    assert (await guest.post(f"/camera/api/{tok}/preset", json={"name": "Ana", "preset": "off"})).status == 400
     # Guests can never turn the thermostat off, even with mode changes allowed.
     portal.rooms["camera_101"].allow_mode_change = True
-    assert (await guest.post(f"/camera/api/{tok}/mode", json={"hvac_mode": "off"})).status == 403
+    assert (await guest.post(f"/camera/api/{tok}/mode", json={"name": "Ana", "hvac_mode": "off"})).status == 403
 
 
 async def test_manual_end_goes_to_eco(env):
     fake, portal, guest, admin = env
     await admin.post("/api/rooms/camera_101/preset", json={"preset_mode": "comfort"})  # room settings: comfort
     tok = portal.tokens.token_for("camera_101")
-    await guest.post(f"/camera/api/{tok}/preset", json={"preset": "heat"})
+    await guest.post(f"/camera/api/{tok}/preset", json={"name": "Ana", "preset": "heat"})
     _set_end(portal, "camera_101", -1)
     await portal.process_holds()
     await asyncio.sleep(0.1)
@@ -524,7 +524,7 @@ async def test_manual_end_goes_to_eco(env):
     # A room without presets still goes back to its admin settings.
     await admin.post("/api/rooms/camera_102/temperature", json={"temperature": 19})
     tok2 = portal.tokens.token_for("camera_102")
-    await guest.post(f"/camera/api/{tok2}/hold", json={"action": "start", "minutes": 60, "temperature": 23})
+    await guest.post(f"/camera/api/{tok2}/hold", json={"name": "Ana", "action": "start", "minutes": 60, "temperature": 23})
     _set_end(portal, "camera_102", -1)
     await portal.process_holds()
     await asyncio.sleep(0.1)
@@ -545,7 +545,7 @@ async def test_view_only_room(env):
     # The admin can still change it.
     assert (await admin.post("/api/rooms/camera_101/temperature", json={"temperature": 22})).status == 200
     await admin.post("/api/view_only_all", json={"view_only": False})
-    assert (await guest.post(f"/camera/api/{tok}/setpoint", json={"temperature": 21})).status == 200
+    assert (await guest.post(f"/camera/api/{tok}/setpoint", json={"name": "Ana", "temperature": 21})).status == 200
     await admin.post("/api/view_only_all", json={"view_only": True})
     assert all(portal.view_only(r) for r in portal.rooms)
 
@@ -564,7 +564,7 @@ async def test_heating_only_from_hvac_action(env):
     await fake.set_state("climate.camera_101_trv", "heat", dict(attrs, preset_mode="home"))
     assert await heating() is False
     # Manual heating running while the valve is idle: still no glow.
-    await guest.post(f"/camera/api/{tok}/hold", json={"action": "start", "minutes": 60})
+    await guest.post(f"/camera/api/{tok}/hold", json={"name": "Ana", "action": "start", "minutes": 60})
     await fake.set_state("climate.camera_101_trv", "heat", dict(fake.states["climate.camera_101_trv"]["attributes"], hvac_action="idle"))
     assert await heating() is False
     await fake.set_state("climate.camera_101_trv", "heat", dict(fake.states["climate.camera_101_trv"]["attributes"], hvac_action="heating"))
@@ -579,7 +579,7 @@ async def test_start_uses_heat_preset(env):
     tok = portal.tokens.token_for("camera_101")
     from datetime import datetime, timedelta
     until = (datetime.now(portal.tz) + timedelta(hours=3)).strftime("%H:%M")
-    r = await guest.post(f"/camera/api/{tok}/hold", json={"action": "start", "until": until})
+    r = await guest.post(f"/camera/api/{tok}/hold", json={"name": "Ana", "action": "start", "until": until})
     assert r.status == 200
     await asyncio.sleep(0.1)
     st = fake.states["climate.camera_101_trv"]
@@ -996,11 +996,11 @@ async def test_warm_enough_pauses_the_running_event(env):
     data = await (await guest.get(f"/camera/api/{tok}")).json()
     assert data["event_now"]["summary"] == "Curs yoga" and data["pause"] is None
     # No event running in camera_101: nothing to pause.
-    r = await guest.post(f"/camera/api/{portal.tokens.token_for('camera_101')}/hold", json={"action": "pause"})
+    r = await guest.post(f"/camera/api/{portal.tokens.token_for('camera_101')}/hold", json={"name": "Ana", "action": "pause"})
     assert r.status == 400 and (await r.json())["error"] == "no_event"
 
     # The guests stop it until the event ends: the room asks the circuit for nothing.
-    r = await guest.post(f"/camera/api/{tok}/hold", json={"action": "pause"})
+    r = await guest.post(f"/camera/api/{tok}/hold", json={"name": "Ana", "action": "pause"})
     assert r.status == 200
     room = (await r.json())["room"]
     assert room["pause"]["until"] == ev["end"] and room["pause"]["by"] == "guest" and room["pause"]["resume_below"] == 20.0
@@ -1021,7 +1021,7 @@ async def test_warm_enough_pauses_the_running_event(env):
 
     # "Only 1 h", then the room cools 2 °C under the target: it heats again by itself.
     portal._last_change.clear()  # guests: one change per room every few seconds
-    r = await guest.post(f"/camera/api/{tok}/hold", json={"action": "pause", "minutes": 60})
+    r = await guest.post(f"/camera/api/{tok}/hold", json={"name": "Ana", "action": "pause", "minutes": 60})
     until = datetime.fromisoformat((await r.json())["room"]["pause"]["until"])
     assert abs((until - now).total_seconds() - 3600) < 120
     await fake.set_state("sensor.camera_101_temperature", "19.9", {"device_class": "temperature"})
@@ -1032,7 +1032,7 @@ async def test_warm_enough_pauses_the_running_event(env):
 
     # A pause ends by itself with its event.
     portal._last_change.clear()
-    await guest.post(f"/camera/api/{tok}/hold", json={"action": "pause"})
+    await guest.post(f"/camera/api/{tok}/hold", json={"name": "Ana", "action": "pause"})
     portal.schedules["camera_204"] = [dict(ev, end=(now - timedelta(minutes=1)).isoformat())]
     await portal.process_holds()
     assert portal.pauses.get("camera_204") is None
@@ -1041,5 +1041,66 @@ async def test_warm_enough_pauses_the_running_event(env):
     portal.schedules["camera_204"] = [ev]
     await admin.post("/api/rooms/camera_204/view_only", json={"view_only": True})
     portal._last_change.clear()
-    r = await guest.post(f"/camera/api/{tok}/hold", json={"action": "pause"})
+    r = await guest.post(f"/camera/api/{tok}/hold", json={"name": "Ana", "action": "pause"})
     assert r.status == 403
+
+
+async def test_log_says_who_or_what_heats_the_room(env):
+    fake, portal, guest, admin = env
+    await admin.post("/api/plant/rooms/camera_204", json={"circuit": "climate.sala_plen1", "temperature": "sensor.camera_101_temperature"})
+    tok = portal.tokens.token_for("camera_204")
+    # The room page asks for the person's name with every change.
+    for name in (None, "", "  ", "A"):
+        body = {"action": "start"} if name is None else {"action": "start", "name": name}
+        r = await guest.post(f"/camera/api/{tok}/hold", json=body)
+        assert r.status == 400 and (await r.json())["error"] == "name_required"
+    assert portal.holds.active("camera_204") is None
+
+    now = datetime.now(portal.tz)
+    ev = {"summary": "Curs yoga", "all_day": False, "start": (now - timedelta(minutes=30)).isoformat(),
+          "end": (now + timedelta(minutes=90)).isoformat(), "precondition_start": (now - timedelta(minutes=60)).isoformat(),
+          "target": 22.0, "target_set": True}
+    portal.schedules["camera_204"] = [ev]
+    await fake.set_state("sensor.camera_101_temperature", "21.0", {"device_class": "temperature"})
+    await asyncio.sleep(0.1)
+    await portal.log_tick()
+    cause = portal.heat_causes.get("camera_204")
+    assert cause["cause"] == "event" and cause["summary"] == "Curs yoga"
+    start = next(a for a in portal.audit.tail(10, "camera_204") if a["action"] == "heat_start")
+    assert start["cause"] == "event" and start["summary"] == "Curs yoga" and start["client"] == "controller"
+    await portal.log_tick()
+    assert sum(a["action"] == "heat_start" for a in portal.audit.tail(20, "camera_204")) == 1  # logged once
+
+    # "Warm enough" from the room page: the stop is logged at once, with who asked for it.
+    r = await guest.post(f"/camera/api/{tok}/hold", json={"name": " Ana\n Pop ", "action": "pause"})
+    assert r.status == 200 and (await r.json())["room"]["pause"]["name"] == "Ana Pop"
+    assert next(a for a in portal.audit.tail(5) if a["action"] == "heating_paused")["name"] == "Ana Pop"
+    await portal.log_tick()
+    assert portal.heat_causes.get("camera_204") is None
+    stop = portal.audit.tail(1, "camera_204")[0]
+    assert stop["action"] == "heat_stop" and stop["cause"] == "event" and stop["reason"] == "paused"
+
+    # Manual heating started from the room page: the log and the room show the guest's name.
+    portal.schedules["camera_204"] = []
+    portal._last_change.clear()
+    r = await guest.post(f"/camera/api/{tok}/hold", json={"name": "Ion", "action": "start", "temperature": 23})
+    assert r.status == 200
+    hold = (await r.json())["room"]["holds"][0]
+    assert hold["by"] == "guest" and hold["name"] == "Ion"
+    assert next(a for a in portal.audit.tail(5) if a["action"] == "heating_on")["name"] == "Ion"
+    await portal.log_tick()
+    row = next(x for x in await (await admin.get("/api/rooms")).json() if x["id"] == "camera_204")
+    assert row["heat_cause"]["cause"] == "manual" and row["heat_cause"]["name"] == "Ion" and row["heat_cause"]["by"] == "guest"
+
+    # Stopped by the admin (named by HA ingress); the room counts as stopped only after a while without a reason.
+    r = await admin.post("/api/rooms/camera_204/hold", json={"action": "stop"}, headers={"X-Remote-User-Display-Name": "Dani"})
+    assert r.status == 200
+    assert portal.audit.tail(1, "camera_204")[0]["name"] == "Dani"
+    await portal.log_tick()
+    assert portal.heat_causes.get("camera_204")["idle_since"]
+    assert portal.audit.tail(1, "camera_204")[0]["action"] != "heat_stop"
+    portal.heat_causes.update("camera_204", idle_since=(now - timedelta(minutes=30)).isoformat())
+    await portal.log_tick()
+    stop = portal.audit.tail(1, "camera_204")[0]
+    assert stop["action"] == "heat_stop" and stop["cause"] == "manual" and stop["name"] == "Ion"
+    assert portal.heat_causes.get("camera_204") is None

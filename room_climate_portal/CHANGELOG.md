@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.29.0
+- **Cine a pornit încălzirea**: fiecare cameră are în administrare secțiunea **Jurnal · cine a pornit
+  încălzirea**, cu fiecare pornire și oprire și motivul ei: evenimentul, preîncălzirea, încălzirea manuală
+  (cu numele celui care a pornit-o), o perioadă programată, Eco sau temperatura minimă. Sub titlul camerei,
+  **Încălzește pentru …** arată motivul de acum. Opririle se scriu după 20 de minute fără motiv de încălzire.
+- **Numele e obligatoriu pe pagina oaspeților**: câmpul **Numele dvs.** trebuie completat înainte de orice
+  modificare. Numele se ține minte pe telefon și apare în jurnal.
+- **Modificări**: coloana Telefon a devenit **Cine** (numele oaspetelui, utilizatorul HA din administrare,
+  Eveniment sau Automat), iar filtrul are Pornire / Oprire încălzire.
+
 ## 0.28.0
 - **Camera pe o singură pagină** în administrare: tab-urile Încălzire / Program / Acces oaspeți au devenit
   secțiunile Acum, Program, Temperaturi, Instalație și Acces oaspeți, pe aceeași pagină, fiecare cu un rezumat

@@ -108,6 +108,10 @@ class Paths:
         return self.data / "pauses.json"
 
     @property
+    def heat_causes(self) -> Path:
+        return self.data / "heat_causes.json"
+
+    @property
     def pins(self) -> Path:
         return self.data / "pins.json"
 

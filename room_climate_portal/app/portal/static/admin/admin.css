@@ -392,7 +392,7 @@ svg.chart{width:100%;max-width:760px;height:auto;display:block}
 .legend{display:flex;gap:14px;font-size:12px;color:var(--muted);margin-top:4px}
 .legend i{display:inline-block;width:14px;height:3px;vertical-align:middle;margin-right:5px}
 .legend .l-room{background:var(--accent)}
-.legend .l-out{background:var(--muted)}
+.legend .l-out{background:var(--off-bar)}
 .legend .l-on{background:var(--accent);opacity:.3;height:10px}
 
 /* ---------- Plant and Heating log on phones ---------- */
@@ -545,3 +545,19 @@ svg.chart{width:100%;max-width:760px;height:auto;display:block}
 .rchip.cold i{background:var(--issue-bar)}
 .alert.red{background:var(--issue-bg);border-color:color-mix(in srgb,var(--issue) 40%,transparent)}
 .alert.red .ricon{color:var(--issue)}
+
+/* Who or what heats the room, and the room's log */
+.p-cause{margin-top:8px;font-size:13px}
+.rlog{list-style:none;margin:0;padding:0}
+.rlog li{display:grid;grid-template-columns:auto 1fr;gap:2px 10px;padding:9px 0 9px 12px;border-top:1px solid var(--line);font-size:13px;position:relative}
+.rlog li:first-child{border-top:0}
+.rlog li::before{content:"";position:absolute;left:0;top:12px;width:6px;height:6px;border-radius:50%;background:var(--off-bar)}
+.rlog li.on::before{background:var(--heat-bar)}
+.rlog li.off::before{background:var(--idle-bar)}
+.rlog time{color:var(--muted);font-size:12px;white-space:nowrap}
+.rlog .who{justify-self:end;font-size:12px;font-weight:600;padding:1px 8px;border-radius:999px;background:var(--off-bg);color:var(--off)}
+.rlog li.w-admin .who{background:var(--pre-bg);color:var(--pre)}
+.rlog li.w-guest .who{background:var(--heat-bg);color:var(--heat)}
+.rlog li.w-event .who{background:var(--idle-bg);color:var(--idle)}
+.rlog li > span:last-child{grid-column:1/-1}
+#sec-log .btns{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}

@@ -205,6 +205,16 @@ dacă temperatura scade cu 2 °C sub ținta evenimentului; următorul eveniment 
 nou** anulează oprirea. Modificări arată cine a oprit-o (oaspeți sau administrare). Camerele cu **Doar
 vizualizare** nu au butonul. Cu centrala pe Simulare, automatizările HA pot porni termostatul din nou.
 
+**Numele oaspetelui și jurnalul camerei.** Pagina din codul QR are câmpul obligatoriu **Numele dvs.**: fără el,
+nicio modificare (temperatură, încălzire manuală, Eco / Încălzire, oprire) nu se trimite. Numele se ține minte pe
+telefon și apare în **Modificări** (coloana **Cine**) și pe pagina camerei. Modificările din administrare apar cu
+numele utilizatorului Home Assistant. Secțiunea **Jurnal · cine a pornit încălzirea** din pagina camerei arată
+când a pornit și când s-a oprit încălzirea și de ce: evenimentul (cu numele lui), preîncălzirea, încălzirea
+manuală (cu numele celui care a pornit-o: oaspete sau admin), o perioadă programată, Eco sau temperatura minimă
+dinaintea unui eveniment. Oprirea se scrie după 20 de minute fără niciun motiv de încălzire, ca pornirile și
+opririle scurte ale termostatului să nu umple jurnalul; „E destul de cald” se scrie imediat. Sub titlul camerei,
+**Încălzește pentru …** arată motivul de acum. **Toate modificările camerei** arată și restul modificărilor.
+
 Acțiunile pentru toate camerele (PIN, preîncălzire, text la printare, doar vizualizare, recitirea camerelor
 din HA) sunt în meniul **Pentru toate camerele**. Jurnalul modificărilor are tab-ul lui, **Modificări**.
 Pe telefon, tab-urile sunt în bara de jos a ecranului.
