@@ -674,7 +674,8 @@ class Portal:
         rest = max(0.0, plan["dead_min"] - elapsed) + max(0.0, plan["target"] - temp) / max(rate, 0.1) * 60
         arrival = int(now + rest * 60)
         late = arrival > plan["event_start"] + self.options.late_margin_minutes * 60
-        d.progress = {"status": "late" if late else "on_track", "arrival": arrival, "rate": round(rate, 2)}
+        d.progress = {"status": "late" if late else "on_track", "arrival": arrival, "rate": round(rate, 2),
+                      "room": plan["room"], "event_start": plan["event_start"], "target": plan["target"]}
         if late and not plan["warned"]:
             plan["warned"] = True
             name = self.rooms[plan["room"]].name if plan["room"] in self.rooms else plan["room"]

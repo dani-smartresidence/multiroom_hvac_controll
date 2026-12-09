@@ -371,6 +371,12 @@ def build_admin_app(portal: Portal) -> web.Application:
     app[PORTAL_KEY] = portal
     routes = web.RouteTableDef()
 
+    def preheat_progress(rid: str, link) -> dict | None:
+        """While the room's circuit preheats for its event: when it should reach the target (late / on time)."""
+        d = portal.decisions.get(link.circuit) if link and link.circuit else None
+        p = d.progress if d and d.reason in ("preheat", "preheat_warm") else None
+        return p if p and p.get("room") == rid and p.get("status") in ("late", "on_track") else None
+
     def room_row(rid: str) -> dict:
         room = portal.rooms[rid]
         snap = portal.snapshot(rid)
@@ -406,6 +412,7 @@ def build_admin_app(portal: Portal) -> web.Application:
             "event_now": snap["event_now"],
             "pause": snap["pause"],
             "heat_cause": snap["heat_cause"],
+            "preheat_progress": preheat_progress(rid, link),
             "events": timed[:5],
             "open_pages": portal.watcher_count(rid),
             "pin_enabled": portal.pins.enabled(rid),
