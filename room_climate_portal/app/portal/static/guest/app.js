@@ -54,7 +54,7 @@
       paused_by_admin: "Oprită de administrator.", resume: "Pornește din nou",
       ok_paused: "Încălzirea s-a oprit până la <b>{time}</b>", ok_resumed: "Încălzirea a pornit din nou",
       e_no_event: "Nu e niciun eveniment în desfășurare.", e_not_paused: "Încălzirea nu mai este oprită.",
-      your_name: "Numele dvs.", your_name_help: "Obligatoriu ca să porniți sau să opriți încălzirea. Apare în jurnalul administratorului.",
+      your_name: "Numele dvs.", your_name_help: "Obligatoriu ca să porniți sau să opriți încălzirea.",
       name_ph: "Ex.: Maria Popescu", e_name_required: "Scrieți-vă numele mai sus, apoi încercați din nou.",
       started_by: "Pornită de {name}.", paused_by: "Oprită de {name}."
     },
@@ -109,7 +109,7 @@
       paused_by_admin: "Stopped by the staff.", resume: "Heat again",
       ok_paused: "Heating stopped until <b>{time}</b>", ok_resumed: "Heating is on again",
       e_no_event: "No event is running now.", e_not_paused: "The heating is no longer stopped.",
-      your_name: "Your name", your_name_help: "Required to turn the heating on or off. It is shown in the administrator's log.",
+      your_name: "Your name", your_name_help: "Required to turn the heating on or off.",
       name_ph: "e.g. Maria Smith", e_name_required: "Enter your name above, then try again.",
       started_by: "Started by {name}.", paused_by: "Stopped by {name}."
     }
