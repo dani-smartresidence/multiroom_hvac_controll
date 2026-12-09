@@ -56,7 +56,8 @@
       e_no_event: "Nu e niciun eveniment în desfășurare.", e_not_paused: "Încălzirea nu mai este oprită.",
       your_name: "Numele dvs.", your_name_help: "Obligatoriu ca să porniți sau să opriți încălzirea.",
       name_ph: "Ex.: Maria Popescu", e_name_required: "Scrieți-vă numele mai sus, apoi încercați din nou.",
-      started_by: "Pornită de {name}.", paused_by: "Oprită de {name}."
+      started_by: "Pornită de {name}.", paused_by: "Oprită de {name}.",
+      maint_title: "Încălzire oprită pentru mentenanță", maint_default: "Încălzirea este oprită temporar pentru mentenanță. Ne cerem scuze pentru neplăcere."
     },
     en: {
       loading: "Loading…", live: "Live", offline: "Reconnecting…", target: "Target", now: "Now",
@@ -111,7 +112,8 @@
       e_no_event: "No event is running now.", e_not_paused: "The heating is no longer stopped.",
       your_name: "Your name", your_name_help: "Required to turn the heating on or off.",
       name_ph: "e.g. Maria Smith", e_name_required: "Enter your name above, then try again.",
-      started_by: "Started by {name}.", paused_by: "Stopped by {name}."
+      started_by: "Started by {name}.", paused_by: "Stopped by {name}.",
+      maint_title: "Heating off for maintenance", maint_default: "The heating is temporarily off for maintenance. We apologise for the inconvenience."
     }
   };
 
@@ -245,11 +247,12 @@
     $("dial-card").classList.toggle("is-heating", heatingNow);
     action.innerHTML = (heatingNow ? '<svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2c2 4 6 6 6 11a6 6 0 0 1-12 0c0-3 2-5 3-7 1 2 2 3 3 3 0-3-1-5 0-7z" fill="currentColor"/></svg>' : "") + esc(label);
 
-    var canChange = c.available && room.connected && !room.view_only;
-    $("minus").hidden = $("plus").hidden = !!room.view_only;
-    $("viewonly").hidden = !room.view_only;
-    $("who").hidden = !!room.view_only;
-    $("limits").hidden = !!room.view_only;
+    var canChange = c.available && room.connected && !locked();
+    $("minus").hidden = $("plus").hidden = locked();
+    $("viewonly").hidden = !room.view_only || !!room.maintenance;
+    $("who").hidden = locked();
+    $("limits").hidden = locked();
+    renderMaint();
     $("minus").disabled = !canChange || shown <= c.min;
     $("plus").disabled = !canChange || shown >= c.max;
     $("limits").textContent = t("adjustable", { min: fmtStep(c.min), max: fmtStep(c.max), step: fmtStep(c.step) });
@@ -267,7 +270,7 @@
     var modes = $("modes");
     var gp = room.guest_presets || [];
     var guestModes = (c.hvac_modes || []).filter(function (m) { return m !== "off"; });  // off: admin page only
-    if (room.view_only) {
+    if (locked()) {
       modes.hidden = true;
     } else if (gp.length) {
       modes.hidden = false;
@@ -307,6 +310,13 @@
 
   var FLAME = '<svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2c2 4 6 6 6 11a6 6 0 0 1-12 0c0-3 2-5 3-7 1 2 2 3 3 3 0-3-1-5 0-7z" fill="currentColor"/></svg>';
   var LEAF = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M5 19c0-8 5-13 15-14-1 10-6 15-14 15"/><path d="M5 19l7-7"/></svg>';
+  // View only, or the boiler is blocked for maintenance: the page shows the room, nothing can be changed.
+  function locked() { return !!(room.view_only || room.maintenance); }
+  function renderMaint() {
+    var m = room.maintenance;
+    $("maint").hidden = !m;
+    if (m) $("maint-msg").textContent = m.message || t("maint_default");
+  }
   function usableNow() { return room && room.climate.available && room.connected; }
   var CLOCK = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>';
 
@@ -594,7 +604,7 @@
     '<rect x="7" y="6" width="3.5" height="12" rx="1"/><rect x="13.5" y="6" width="3.5" height="12" rx="1"/></svg>';
   function renderPause() {
     var p = room.pause, ev = room.event_now, c = room.climate, box = $("pause");
-    var show = !room.view_only && (p || (ev && c.heating_on && !activeHold()));
+    var show = !locked() && (p || (ev && c.heating_on && !activeHold()));
     box.hidden = !show;
     if (!show) return;
     box.classList.toggle("on", !p);
@@ -631,8 +641,8 @@
 
   function renderHold() {
     renderPause();
-    $("hold").hidden = $("hold-sec").hidden = !!room.view_only;
-    if (room.view_only) return;
+    $("hold").hidden = $("hold-sec").hidden = locked();
+    if (locked()) return;
     var c = room.climate, h = activeHold(), now = Date.now();
     var usable = c.available && room.connected;
     $("hold-ic").classList.toggle("on", !!h);

@@ -1120,3 +1120,51 @@ async def test_rooms_show_when_preheat_reaches_the_target(env):
     d.reason = "event"
     rows = {r["id"]: r for r in await (await admin.get("/api/rooms")).json()}
     assert rows["camera_204"]["preheat_progress"] is None
+
+
+async def test_blocked_boiler_stays_off_and_rooms_show_maintenance(env):
+    fake, portal, guest, admin = env
+    await admin.post("/api/plant/rooms/camera_204", json={"circuit": "climate.sala_plen1", "temperature": "sensor.camera_101_temperature",
+                                                          "valve": "switch.camera_101_relay"})
+    await admin.post("/api/control/boilers/sala_plen", json={"mode": "active", "takeover": ["automation.old_heating"]})
+    await portal.log_tick()
+    await asyncio.sleep(0.2)
+    assert fake.states["climate.sala_plen1"]["attributes"]["preset_mode"] == "Winter"  # preheating camera_204
+
+    # Blocked for maintenance: closed at once (no 10-minute wait), valves too, whatever the rooms ask for.
+    r = await admin.post("/api/control/boilers/sala_plen", json={"mode": "blocked", "message": "Revizie centrală până joi."})
+    assert r.status == 200
+    assert fake.states["automation.old_heating"]["state"] == "off"
+    await portal.log_tick()
+    await asyncio.sleep(0.2)
+    assert fake.states["climate.sala_plen1"]["attributes"]["preset_mode"] == "Summer"
+    assert fake.states["switch.camera_101_relay"]["state"] == "off"
+    d = portal.decisions["climate.sala_plen1"]
+    assert not d.open and d.reason == "blocked"
+    hb = fake.published["sensor.heating_controller_heartbeat"]["attributes"]
+    assert hb["blocked_boilers"] == ["sala_plen"] and hb["takeover_automations"] == ["automation.old_heating"]
+    await portal.log_tick()  # seen closed
+
+    # Started from the boiler panel: closed again at the next tick, logged and notified.
+    await fake.set_state("climate.sala_plen1", "heat", dict(fake.states["climate.sala_plen1"]["attributes"], preset_mode="Winter"))
+    await asyncio.sleep(0.1)
+    await portal.log_tick()
+    await asyncio.sleep(0.2)
+    assert fake.states["climate.sala_plen1"]["attributes"]["preset_mode"] == "Summer"
+    assert any(a["action"] == "blocked_override" and a["entity"] == "climate.sala_plen1" for a in portal.audit.tail(10))
+    assert any(c["domain"] in ("persistent_notification", "notify") for c in fake.service_calls)
+
+    # The room pages show the message; guests cannot change anything.
+    tok = portal.tokens.token_for("camera_204")
+    data = await (await guest.get(f"/camera/api/{tok}")).json()
+    assert data["maintenance"]["message"] == "Revizie centrală până joi."
+    r = await guest.post(f"/camera/api/{tok}/hold", json={"name": "Ana", "action": "start"})
+    assert r.status == 403 and (await r.json())["error"] == "maintenance"
+    row = next(x for x in await (await admin.get("/api/rooms")).json() if x["id"] == "camera_204")
+    assert row["maintenance"]["boiler"] and portal.heat_causes.get("camera_204") is None
+    assert any(a["action"] == "maintenance_message" for a in portal.audit.tail(20))
+
+    # Back to active: rooms can change again.
+    await admin.post("/api/control/boilers/sala_plen", json={"mode": "active"})
+    assert (await (await guest.get(f"/camera/api/{tok}")).json())["maintenance"] is None
+    assert portal.control.boiler("sala_plen")["message"] == "Revizie centrală până joi."  # kept for next time

@@ -152,6 +152,8 @@ def build_guest_app(portal: Portal) -> web.Application:
         room_id = authorize(request)
         if portal.view_only(room_id):
             raise error(web.HTTPForbidden, {"error": "view_only"})
+        if portal.maintenance(room_id):
+            raise error(web.HTTPForbidden, {"error": "maintenance"})
         return room_id
 
     def guest_actor(data: dict) -> None:
@@ -412,6 +414,7 @@ def build_admin_app(portal: Portal) -> web.Application:
             "event_now": snap["event_now"],
             "pause": snap["pause"],
             "heat_cause": snap["heat_cause"],
+            "maintenance": snap["maintenance"],
             "preheat_progress": preheat_progress(rid, link),
             "events": timed[:5],
             "open_pages": portal.watcher_count(rid),
@@ -721,7 +724,9 @@ def build_admin_app(portal: Portal) -> web.Application:
         if takeover is not None and not isinstance(takeover, list):
             return _json({"error": "Lista de preluare trebuie să conțină automatizări"}, 400)
         try:
-            await portal.set_boiler_control(request.match_info["boiler_id"], data.get("mode"), takeover)
+            message = data.get("message")
+            await portal.set_boiler_control(request.match_info["boiler_id"], data.get("mode"), takeover,
+                                            message=None if message is None else str(message))
         except KeyError:
             raise web.HTTPNotFound()
         except ValueError as err:

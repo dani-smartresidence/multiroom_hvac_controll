@@ -1,10 +1,13 @@
 """Switching the boiler circuits: open (preset Winter) when a room needs heat, close (Summer) otherwise.
 
-Every boiler is in one of two modes, chosen on the admin page:
+Every boiler is in one of three modes, chosen on the admin page:
 
 * shadow (default): decisions are computed and shown, nothing is sent to HA;
 * active: decisions are sent. Switching a boiler to active turns off the HA automations listed as its
   "takeover" automations (they would fight the add-on); switching back to shadow turns them on again.
+* blocked (maintenance): every circuit is kept closed whatever the rooms ask for, a circuit opened from
+  elsewhere (the boiler panel, HA) is closed again at the next tick, and the room pages show the boiler's
+  maintenance message instead of their controls. Takeover automations are off, as in active.
 
 Once a minute each circuit is decided from its rooms:
 
@@ -40,7 +43,8 @@ from .topology import RoomLink
 
 OPEN_PRESET = "Winter"
 CLOSED_PRESET = "Summer"
-MODES = ("shadow", "active")
+MODES = ("shadow", "active", "blocked")
+COMMANDING = ("active", "blocked")  # modes in which the add-on sends commands (and takes over automations)
 HEARTBEAT_ENTITY = "sensor.heating_controller_heartbeat"
 PAUSE_RESUME_DROP = 2.0  # °C under the event's target at which a paused room heats again
 
@@ -179,14 +183,17 @@ class ControlStore:
 
     def boiler(self, boiler_id: str) -> dict:
         b = self.data["boilers"].get(boiler_id) or {}
-        return {"mode": b.get("mode", "shadow"), "takeover": list(b.get("takeover") or [])}
+        return {"mode": b.get("mode", "shadow"), "takeover": list(b.get("takeover") or []), "message": b.get("message") or ""}
 
-    def set_boiler(self, boiler_id: str, mode: str | None = None, takeover: list[str] | None = None) -> dict:
+    def set_boiler(self, boiler_id: str, mode: str | None = None, takeover: list[str] | None = None,
+                   message: str | None = None) -> dict:
         b = self.boiler(boiler_id)
         if mode is not None:
             if mode not in MODES:
-                raise ValueError("Mod necunoscut: alege Simulare sau Activ")
+                raise ValueError("Mod necunoscut: alege Simulare, Activ sau Blocat")
             b["mode"] = mode
+        if message is not None:
+            b["message"] = " ".join(str(message).split())[:300]
         if takeover is not None:
             if not all(isinstance(a, str) and a.startswith("automation.") for a in takeover):
                 raise ValueError("Lista de preluare trebuie să conțină doar automatizări")

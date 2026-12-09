@@ -26,20 +26,33 @@
   }
 
   // In-page confirmation: confirm() is blocked in the HA Ingress panel and the HA mobile app.
-  function confirmBox(title, text, okLabel) {
+  // ``input``: {value, placeholder} shows a text field; the promise then gives its text (false on cancel).
+  function confirmBox(title, text, okLabel, input) {
     return new Promise(function (resolve) {
-      var d = $("#dlg"), ok = $("#dlg-ok"), form = $("#dlg-form");
+      var d = $("#dlg"), ok = $("#dlg-ok"), form = $("#dlg-form"), field = $("#dlg-input");
       $("#dlg-title").textContent = title;
       $("#dlg-text").textContent = text;
       $("#dlg-err").textContent = "";
-      $("#dlg-input").hidden = true;
+      field.hidden = !input;
+      if (input) {
+        field.type = "text";
+        field.classList.add("text");
+        field.maxLength = 300;
+        field.value = input.value || "";
+        field.placeholder = input.placeholder || "";
+        setTimeout(function () { field.focus(); }, 0);
+      }
       ok.textContent = okLabel;
       ok.className = "danger";
       ok.disabled = false;
       d.hidden = false;
-      function done(v) { d.hidden = true; form.onsubmit = null; $("#dlg-cancel").onclick = null; resolve(v); }
+      function done(v) {
+        d.hidden = true; form.onsubmit = null; $("#dlg-cancel").onclick = null;
+        field.maxLength = 8; field.placeholder = "PIN"; field.classList.remove("text");
+        resolve(v);
+      }
       $("#dlg-cancel").onclick = function () { done(false); };
-      form.onsubmit = function (ev) { ev.preventDefault(); done(true); };
+      form.onsubmit = function (ev) { ev.preventDefault(); done(input ? field.value.trim() : true); };
     });
   }
   var ISSUE = { no_circuit: "fără circuit", no_sensor: "fără senzor", sensor_offline: "senzor offline" };
@@ -105,7 +118,7 @@
   function remember(k, v) { try { if (v == null) sessionStorage.removeItem(k); else sessionStorage.setItem(k, v); } catch (e) { /* ignore */ } }
 
   var WHY = {
-    preheat: "preîncălzire pentru", preheat_warm: "cald înainte de evenimentul din", event: "eveniment în", event_no_sensor: "eveniment (fără senzor) în",
+    blocked: "centrală blocată pentru mentenanță", preheat: "preîncălzire pentru", preheat_warm: "cald înainte de evenimentul din", event: "eveniment în", event_no_sensor: "eveniment (fără senzor) în",
     frost: "antiîngheț în", setback: "păstrează temperatura minimă în", maintain: "Eco în", manual: "încălzire manuală în", coast: "oprire anticipată, evenimentul se termină în",
     test_a: "test A (încălzire) în", test_b: "test B (răcire) în", idle: "nimic de încălzit"
   };
@@ -149,9 +162,14 @@
     idle: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12h12" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/></svg>',
     issue: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 2 21h20L12 3z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M12 10v5M12 18h.01" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>'
   };
+  IC.off = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10" width="14" height="10" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3" fill="none" stroke="currentColor" stroke-width="2"/></svg>';
   // One status per boiler: kind, a title and why.
   function boilerState(info) {
     var b = info.b, active = b.mode === "active", now = Date.now() / 1000;
+    if (b.mode === "blocked") {
+      return { k: info.open ? "issue" : "off", title: info.open ? "Blocată · pornită din afară, se oprește" : "Blocată · mentenanță",
+        why: b.message || "Toate circuitele rămân oprite, orice ar cere camerele." };
+    }
     var d = (b.circuits.filter(function (c) { return c.decision; })[0] || {}).decision;
     var who = d && d.detail ? " " + d.detail.split(", ").map(roomName).join(", ") : "";
     var why = d ? cap((WHY[d.reason] || d.reason) + who) : "";
@@ -178,9 +196,10 @@
       '<div class="tl-axis"><span>acum</span><span>+12 h</span><span>+24 h</span></div>';
   }
   function modeButtons(b) {
-    var active = b.mode === "active";
-    return '<span class="seg mode-seg" role="group" aria-label="Mod de comandă"><button type="button" data-mode="shadow"' + (active ? "" : ' class="on"') + ' aria-pressed="' + !active + '">Simulare</button>' +
-      '<button type="button" data-mode="active"' + (active ? ' class="on act"' : "") + ' aria-pressed="' + active + '">Activ</button></span>';
+    return '<span class="seg mode-seg" role="group" aria-label="Mod de comandă">' + [["shadow", "Simulare", ""], ["active", "Activ", " act"], ["blocked", "Blocat", " blk"]].map(function (m) {
+      var on = b.mode === m[0];
+      return '<button type="button" data-mode="' + m[0] + '"' + (on ? ' class="on' + m[2] + '"' : "") + ' aria-pressed="' + on + '">' + m[1] + "</button>";
+    }).join("") + "</span>";
   }
   function roomTemp(id) { var r = PLANT.rooms.filter(function (x) { return x.room_id === id; })[0]; return r ? r.temp_now : null; }
   function isCold(id) { return PLANT.rooms.some(function (x) { return x.room_id === id && x.below_frost; }); }
@@ -312,12 +331,17 @@
       var auto = CONTROL.automations.filter(function (x) { return x.entity_id === a; })[0];
       return esc(auto ? auto.name : a) + (auto ? ' <span class="muted">(' + esc(onOff(auto.state)) + ")</span>" : "");
     }).join(", ") || '<span class="muted">niciuna</span>';
-    return '<div class="bcol"><h3 class="plbl">Ce face acum</h3>' + circ + "</div>" +
+    var maint = '<div class="bmaint' + (b.mode === "blocked" ? " on" : "") + '"><h3 class="plbl">Mesaj de mentenanță</h3>' +
+      '<p class="muted small">Apare pe paginile camerelor acestei centrale (administrare și codul QR) cât timp e pe <b>Blocat</b>.</p>' +
+      '<div class="hrow"><input type="text" maxlength="300" data-maint-msg value="' + esc(b.message || "") + '" placeholder="' + esc(MAINT_DEFAULT) + '" aria-label="Mesaj de mentenanță">' +
+      '<button type="button" class="small primary" data-save-message>Salvează</button></div></div>';
+    return maint + '<div class="bcol"><h3 class="plbl">Ce face acum</h3>' + circ + "</div>" +
       '<div class="bcol"><h3 class="plbl">Automatizări preluate</h3><p class="small">' + take + "</p>" +
       '<p class="muted small">Pe Activ, add-on-ul le oprește pe acestea; blueprint-ul watchdog le repornește dacă add-on-ul se oprește.</p>' +
       "<details" + (CTL_OPEN[b.id] ? " open" : "") + '><summary>Alege automatizările</summary><input type="search" class="auto-q" placeholder="Filtrează automatizările" aria-label="Filtrează automatizările">' +
       '<div class="autos">' + boxes + '</div><button type="button" class="small primary" data-save-takeover>Salvează</button></details></div>';
   }
+  var MAINT_DEFAULT = "Încălzirea este oprită temporar pentru mentenanță.";
   function testText(c) {
     var e = c.experiment;
     if (e) {
@@ -345,8 +369,9 @@
     });
     ["boilers", "rooms", "settings"].forEach(function (t) { $("#ptab-" + t).hidden = t !== PTAB; });
     var act = CONTROL.boilers.filter(function (b) { return b.mode === "active"; }).length;
+    var blk = CONTROL.boilers.filter(function (b) { return b.mode === "blocked"; }).length;
     var open = PLANT.boilers.reduce(function (n, b) { return n + b.circuits.filter(function (c) { return c.open; }).length; }, 0);
-    Live.html($("#plant-sum"), "<b>" + act + "</b> pe Activ · <b>" + (CONTROL.boilers.length - act) + "</b> pe Simulare · <b>" + open + "</b> " +
+    Live.html($("#plant-sum"), "<b>" + act + "</b> pe Activ · <b>" + (CONTROL.boilers.length - act - blk) + "</b> pe Simulare" + (blk ? " · <b>" + blk + "</b> blocate" : "") + " · <b>" + open + "</b> " +
       (open === 1 ? "circuit pornit" : "circuite pornite") + " · afară " + (EST.outdoor == null ? "necunoscut" : num(EST.outdoor) + " °C") +
       (EST.forecast ? " · cu prognoză" : ""));
     var s = CONTROL.settings;
@@ -458,14 +483,21 @@
     if (modeBtn) {
       var mode = modeBtn.getAttribute("data-mode");
       if (mode === b.mode) return;
-      var ask = mode !== "active" ? Promise.resolve(true) : confirmBox(
+      var ask = mode === "blocked" ? confirmBox("Blochezi " + b.name + " pentru mentenanță?",
+        "Toate circuitele ei rămân oprite, orice ar cere evenimentele, Eco, încălzirea manuală sau oaspeții. Dacă cineva o pornește din panou " +
+        "sau din Home Assistant, add-on-ul o oprește din nou la următoarea verificare (în cel mult un minut) și te anunță. " +
+        "Paginile camerelor arată mesajul de mai jos, iar oaspeții nu mai pot schimba nimic. Antiînghețul rămâne doar alertă.",
+        "Blochează", { value: b.message, placeholder: MAINT_DEFAULT })
+        : mode !== "active" ? Promise.resolve(true) : confirmBox(
         "Lași add-on-ul să comande " + b.circuits.map(function (c) { return c.entity_id; }).join(", ") + "?",
         (b.takeover.length ? "Aceste automatizări vor fi oprite: " + b.takeover.join(", ") + ". " : "Nu e preluată nicio automatizare: verifică să nu comande nicio automatizare de-a ta aceste circuite. ") +
         "Configurează întâi blueprint-ul watchdog, ca automatizările să repornească dacă add-on-ul se oprește.", "Activează");
       ask.then(function (yes) {
-        if (!yes) return;
-        post("api/control/boilers/" + encodeURIComponent(id), { mode: mode }).then(function () {
-          flash(b.name + ": " + (mode === "active" ? "add-on-ul comandă acum circuitul" : "simulare, nu se comută nimic"));
+        if (yes === false) return;
+        var body = { mode: mode };
+        if (mode === "blocked") body.message = yes;
+        post("api/control/boilers/" + encodeURIComponent(id), body).then(function () {
+          flash(b.name + ": " + (mode === "active" ? "add-on-ul comandă acum circuitul" : mode === "blocked" ? "blocată, circuitele rămân oprite" : "simulare, nu se comută nimic"));
           loadControl(id);
         }).catch(function (e) { flash(e.message); });
       });
@@ -485,6 +517,14 @@
     if (cancel) {
       post("api/control/experiments/" + encodeURIComponent(cancel.getAttribute("data-test-cancel")), { cancel: true })
         .then(function () { flash("Test anulat"); loadControl(id); }).catch(function (e) { flash(e.message); });
+      return;
+    }
+    if (ev.target.closest("[data-save-message]")) {
+      var msg = card.querySelector("[data-maint-msg]").value.trim();
+      post("api/control/boilers/" + encodeURIComponent(id), { message: msg }).then(function () {
+        flash(b.name + ": mesajul de mentenanță a fost salvat");
+        loadControl(id);
+      }).catch(function (e) { flash(e.message); });
       return;
     }
     if (ev.target.closest("[data-save-takeover]")) {
