@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.29.1
+- Pagina oaspeților: textul de sub **Numele dvs.** e mai scurt („Obligatoriu ca să porniți sau să opriți
+  încălzirea.”).
+
 ## 0.29.0
 - **Cine a pornit încălzirea**: fiecare cameră are în administrare secțiunea **Jurnal · cine a pornit
   încălzirea**, cu fiecare pornire și oprire și motivul ei: evenimentul, preîncălzirea, încălzirea manuală
