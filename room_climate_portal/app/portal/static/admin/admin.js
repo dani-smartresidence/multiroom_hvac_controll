@@ -59,6 +59,11 @@
     if (r.below_frost) return { k: "issue", text: frostText(r), frost: true };
     if (r.hold) return { k: "heat", text: (r.hold.kind === "planned" ? "Perioadă planificată" : "Încălzire manuală") + " până la " + hm(r.hold.end) + (r.hold.name ? " · " + r.hold.name : "") };
     if (r.pause) return { k: "idle", text: "Încălzire oprită până la " + hm(r.pause.until) + " · " + r.pause.summary };
+    var pp = r.preheat_progress;
+    if (pp) {
+      var pev = (r.events || []).filter(function (e) { return new Date(e.start).getTime() / 1000 === pp.event_start; })[0] || ev;
+      return { k: "heat", text: "Preîncălzește" + (pev ? " pentru " + pev.summary + " (" + hm(pev.start) + ")" : ""), prog: progText(pp), short: (pp.status === "late" ? "întârzie, la țintă ~" : "la țintă ~") + hm(new Date(pp.arrival * 1000).toISOString()), late: pp.status === "late" };
+    }
     if (win === "during") return { k: heating ? "heat" : "idle", text: (heating ? "Încălzește · " : "La temperatură · ") + "eveniment acum: " + ev.summary };
     if (win === "preheat") return { k: "heat", text: "Preîncălzește pentru " + ev.summary + " (" + hm(ev.start) + ")" };
     if (heating) return { k: "heat", text: r.circuit_on && !isHeating(r) ? "Circuitul încălzește" : "Încălzește" };
@@ -68,6 +73,11 @@
     if (cur(r) == null && r.circuit) return { k: "issue", text: "Fără temperatură în cameră" };
     if (win === "soon") return { k: "pre", text: "Pornește " + when2(ev.precondition_start) };
     return { k: "idle", text: r.maintain_temp != null ? "Așteaptă · Eco " + num(r.maintain_temp) + " °C" : "Așteaptă" };
+  }
+  // Preheat projection from the controller: when the room should reach the event's target.
+  function progText(p) {
+    var at = hm(new Date(p.arrival * 1000).toISOString());
+    return p.status === "late" ? "întârzie: ajunge la țintă pe la " + at : "la timp, ajunge la țintă pe la " + at;
   }
   // The temperature the room is heading to now.
   function aim(r) {
@@ -129,7 +139,7 @@
       '<button type="button" class="rbtn" data-open="' + esc(r.id) + '"' + (r.id === SEL ? ' aria-current="true"' : "") + ">" +
       '<span class="ricon">' + ICON[st.k] + "</span>" +
       '<span class="rmain"><b class="rname">' + esc(r.name) +
-        (withFloor ? ' <small class="rfloor">' + esc(floorOf(r)) + "</small>" : "") + '</b><span class="rstate">' + esc(st.text) + "</span>" +
+        (withFloor ? ' <small class="rfloor">' + esc(floorOf(r)) + "</small>" : "") + '</b><span class="rstate">' + (st.prog ? '<span class="' + (st.late ? "late" : "good") + '">' + esc(st.short) + "</span> · " : "") + esc(st.text) + "</span>" +
         '<span class="rev m-only">' + esc(evText) + "</span></span>" +
       '<span class="rtemp"><span><b' + (r.below_frost ? ' class="cold"' : "") + ">" + (cur(r) == null ? "–" : num(cur(r)) + "°") + "</b>" +
         (t != null ? ' <small>→ ' + num(t) + "°</small>" : "") + "</span>" +
@@ -258,7 +268,7 @@
       '<div class="p-temps"><div><span class="plbl">În cameră</span><b class="p-cur' + (r.below_frost ? " cold" : "") + '">' + (cur(r) == null ? "–" : num(cur(r)) + "°") + "</b></div>" +
         (t != null ? '<div class="p-aim"><span class="plbl">Ținta acum</span><b>' + num(t) + "°</b></div>" : "") + "</div>" +
       '<div class="bar"><i style="width:' + bar(r) + '%"></i></div>' +
-      '<div class="p-state"><span class="ricon">' + ICON[st.k] + "</span><span>" + esc(sentence) + "</span></div>" +
+      '<div class="p-state"><span class="ricon">' + ICON[st.k] + "</span><span>" + esc(sentence) + (st.prog ? ' · <span class="' + (st.late ? "late" : "good") + '">' + esc(st.prog) + "</span>" : "") + "</span></div>" +
       causeLine(r) + thermoLine(r) + (issues ? '<div class="p-issues">' + issues + "</div>" : "") + "</div>";
     var nav = '<nav class="p-nav" aria-label="Secțiunile camerei" data-key="nav">' + SECTIONS.map(function (x) {
       return '<button type="button" data-jump="' + x[0] + '">' + x[1] + "</button>";

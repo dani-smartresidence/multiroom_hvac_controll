@@ -1104,3 +1104,19 @@ async def test_log_says_who_or_what_heats_the_room(env):
     stop = portal.audit.tail(1, "camera_204")[0]
     assert stop["action"] == "heat_stop" and stop["cause"] == "manual" and stop["name"] == "Ion"
     assert portal.heat_causes.get("camera_204") is None
+
+
+async def test_rooms_show_when_preheat_reaches_the_target(env):
+    from portal.controller import Decision
+    fake, portal, _, admin = env
+    await admin.post("/api/plant/rooms/camera_204", json={"circuit": "climate.sala_plen1", "temperature": "sensor.camera_101_temperature"})
+    d = Decision("climate.sala_plen1", "parter", True, "preheat", "camera_204", [])
+    d.progress = {"status": "late", "arrival": 1_800_000_000, "rate": 1.2, "room": "camera_204", "event_start": 1_799_990_000, "target": 22.0}
+    portal.decisions["climate.sala_plen1"] = d
+    rows = {r["id"]: r for r in await (await admin.get("/api/rooms")).json()}
+    assert rows["camera_204"]["preheat_progress"]["status"] == "late"
+    assert rows["camera_204"]["preheat_progress"]["arrival"] == 1_800_000_000
+    assert rows["camera_101"]["preheat_progress"] is None
+    d.reason = "event"
+    rows = {r["id"]: r for r in await (await admin.get("/api/rooms")).json()}
+    assert rows["camera_204"]["preheat_progress"] is None

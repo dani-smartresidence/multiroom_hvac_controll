@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.29.2
+- **Camere arată când ajunge camera la țintă**: cât timp se preîncălzește pentru un eveniment, rândul camerei
+  și pagina ei arată „întârzie: ajunge la țintă pe la 22:18” (cu portocaliu) sau „la timp, ajunge la țintă pe
+  la …”, ca la Instalație.
+
 ## 0.29.1
 - Pagina oaspeților: textul de sub **Numele dvs.** e mai scurt („Obligatoriu ca să porniți sau să opriți
   încălzirea.”).
