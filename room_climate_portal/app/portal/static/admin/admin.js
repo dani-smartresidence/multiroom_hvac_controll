@@ -57,7 +57,7 @@
     var heating = isHeating(r) || !!r.circuit_on;
     if (r.category === "none") return { k: "off", text: "Nu se încălzește" };
     if (r.below_frost) return { k: "issue", text: frostText(r), frost: true };
-    if (r.hold) return { k: "heat", text: (r.hold.kind === "planned" ? "Perioadă planificată" : "Încălzire manuală") + " până la " + hm(r.hold.end) };
+    if (r.hold) return { k: "heat", text: (r.hold.kind === "planned" ? "Perioadă planificată" : "Încălzire manuală") + " până la " + hm(r.hold.end) + (r.hold.name ? " · " + r.hold.name : "") };
     if (r.pause) return { k: "idle", text: "Încălzire oprită până la " + hm(r.pause.until) + " · " + r.pause.summary };
     if (win === "during") return { k: heating ? "heat" : "idle", text: (heating ? "Încălzește · " : "La temperatură · ") + "eveniment acum: " + ev.summary };
     if (win === "preheat") return { k: "heat", text: "Preîncălzește pentru " + ev.summary + " (" + hm(ev.start) + ")" };
@@ -216,6 +216,7 @@
     SEL = id;
     remember("rcp-admin-room", id);
     renderRooms();
+    loadRoomLog(id);
     var panel = $("#room-panel");
     if (!wide()) {
       document.body.classList.add("room-open");
@@ -238,7 +239,7 @@
   window.addEventListener("popstate", function () { if (document.body.classList.contains("room-open")) closeRoom(true); });
 
   // The room page: everything about one room, in five sections that the bar at the top jumps to.
-  var SECTIONS = [["now", "Acum"], ["program", "Program"], ["temps", "Temperaturi"], ["plant", "Instalație"], ["access", "Acces oaspeți"]];
+  var SECTIONS = [["now", "Acum"], ["log", "Jurnal"], ["program", "Program"], ["temps", "Temperaturi"], ["plant", "Instalație"], ["access", "Acces oaspeți"]];
   function renderPanel(force) {
     var panel = $("#room-panel"), r = SEL && roomById(SEL);
     if (!r) {
@@ -258,13 +259,14 @@
         (t != null ? '<div class="p-aim"><span class="plbl">Ținta acum</span><b>' + num(t) + "°</b></div>" : "") + "</div>" +
       '<div class="bar"><i style="width:' + bar(r) + '%"></i></div>' +
       '<div class="p-state"><span class="ricon">' + ICON[st.k] + "</span><span>" + esc(sentence) + "</span></div>" +
-      thermoLine(r) + (issues ? '<div class="p-issues">' + issues + "</div>" : "") + "</div>";
+      causeLine(r) + thermoLine(r) + (issues ? '<div class="p-issues">' + issues + "</div>" : "") + "</div>";
     var nav = '<nav class="p-nav" aria-label="Secțiunile camerei" data-key="nav">' + SECTIONS.map(function (x) {
       return '<button type="button" data-jump="' + x[0] + '">' + x[1] + "</button>";
     }).join("") + "</nav>";
     var fold = !wide();  // on a phone the sections changed rarely start folded, their summary still shown
     var secs = [
       section(r, "now", "Acum · încălzire manuală", nowSummary(r), manualBlock(r)),
+      section(r, "log", "Jurnal · cine a pornit încălzirea", logSummary(r), logBody(r)),
       section(r, "program", "Program", programSummary(r), programBody(r)),
       section(r, "temps", "Temperaturi", tempsSummary(r), tempsBody(r)),
       section(r, "plant", "Instalație", plantSummary(r), plantBody(r), fold),
@@ -293,7 +295,7 @@
     var p = r.pause, e = r.event_now, id = esc(r.id), dis = HBUSY[r.id] ? " disabled" : "";
     if (p) {
       return '<div class="p-pause off" data-key="pause:' + id + '"><span class="ricon">' + PAUSED + "</span><div><b>Încălzire oprită până la " + hm(p.until) + "</b>" +
-        "<small>" + (p.by === "admin" ? "Oprită din administrare" : "Oprită de oaspeți din pagina camerei") + " la " + hm(p.at) + " · „" + esc(p.summary) +
+        "<small>" + (p.by === "admin" ? "Oprită din administrare" : "Oprită de oaspeți din pagina camerei") + (p.name ? " (" + esc(p.name) + ")" : "") + " la " + hm(p.at) + " · „" + esc(p.summary) +
         "”. Pornește singură sub " + num(p.resume_below) + " °C.</small></div>" +
         '<div class="hbtns"><button type="button" class="pri" data-pause="resume" data-room="' + id + '"' + dis + ">Pornește din nou</button></div></div>";
     }
@@ -307,6 +309,69 @@
   }
   var PAUSE = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2c2 4 6 6 6 11a6 6 0 0 1-12 0c0-3 2-5 3-7 1 2 2 3 3 3 0-3-1-5 0-7z" fill="none" stroke="currentColor" stroke-width="2"/><path d="M3 3l18 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
   var PAUSED = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="6" width="3.5" height="12" rx="1" fill="currentColor"/><rect x="13.5" y="6" width="3.5" height="12" rx="1" fill="currentColor"/></svg>';
+
+  // Who or what heats the room now (controller), and the room's own log.
+  var CAUSE = { event: "evenimentul", preheat: "preîncălzirea pentru", manual: "încălzirea manuală", planned: "perioada programată",
+    maintain: "Eco", setback: "temperatura minimă dinaintea evenimentului", frost: "antiîngheț" };
+  function causeText(c) {
+    var what = CAUSE[c.cause] || c.cause;
+    if (c.summary) what += " „" + c.summary + "”";
+    if ((c.cause === "maintain" || c.cause === "setback") && c.target != null) what += " " + num(c.target) + " °C";
+    if (c.cause === "manual" || c.cause === "planned") what += c.name ? ", pornită de " + c.name + (c.by === "admin" ? " (admin)" : c.by === "guest" ? " (oaspete)" : "")
+      : c.by === "admin" ? ", pornită din administrare" : c.by === "guest" ? ", pornită de oaspeți" : "";
+    return what;
+  }
+  function causeLine(r) {
+    var c = r.heat_cause;
+    if (!c || c.idle_since) return "";
+    return '<div class="p-cause">Încălzește pentru <b>' + esc(causeText(c)) + "</b> · din " + esc(when2(c.since)) + (c.shadow ? " · simulare" : "") + "</div>";
+  }
+  var ROOM_LOG = {}, LOG_MORE = {};
+  function loadRoomLog(id) {
+    if (!id) return Promise.resolve();
+    return fetch("api/audit?limit=100&room=" + encodeURIComponent(id)).then(function (r) { return r.json(); }).then(function (rows) {
+      ROOM_LOG[id] = rows;
+      if (SEL === id) renderPanel();
+    }).catch(function () { /* the next refresh tries again */ });
+  }
+  // Who made the change: the guest's name, the admin (HA user), or the add-on itself.
+  function whoText(a) {
+    if (a.action === "heat_start" || a.action === "heat_stop") {
+      if (a.cause === "manual" || a.cause === "planned") return a.name ? a.name + (a.by === "admin" ? " · admin" : a.by === "guest" ? " · oaspete" : "") : a.by === "admin" ? "Admin" : "Oaspete";
+      return a.cause === "event" || a.cause === "preheat" ? "Eveniment" : "Automat";
+    }
+    if (a.client === "admin") return "Admin" + (a.name ? " · " + a.name : "");
+    if (a.client === "plan") return (a.name || "Program") + " · programat";
+    if (a.client === "controller" || a.client === "timer") return "Automat";
+    return (a.name || "Oaspete") + " · oaspete";
+  }
+  function whoKind(a) {
+    var w = whoText(a);
+    return /oaspete/.test(w) ? "guest" : /admin|Admin/.test(w) ? "admin" : w === "Eveniment" ? "event" : "auto";
+  }
+  var HEAT_ACTIONS = { heat_start: 1, heat_stop: 1, heating_on: 1, heating_paused: 1, heating_resumed: 1, event_on: 1, guest_preset: 1, set_temperature: 1, hold_end_eco: 1, heating_off: 1, restore_default: 1, setback: 1, heating_until: 1, heating_planned: 1, heating_plan_cancelled: 1, set_hvac_mode: 1, heating_target: 1 };
+  function logSummary(r) {
+    var rows = ROOM_LOG[r.id];
+    if (!rows) return "se încarcă…";
+    var last = rows.filter(function (a) { return a.action === "heat_start"; })[0];
+    return esc(last ? "ultima pornire " + when2(new Date(last.ts * 1000).toISOString()) + " · " + whoText(last) : rows.length ? rows.length + " înregistrări" : "nicio înregistrare încă");
+  }
+  function logBody(r) {
+    var rows = ROOM_LOG[r.id];
+    if (!rows) return '<p class="muted">Se încarcă…</p>';
+    var all = !!LOG_MORE[r.id + ":all"];
+    var list = all ? rows : rows.filter(function (a) { return HEAT_ACTIONS[a.action]; });
+    if (!list.length) return '<p class="muted">Nimic încă. Aici apare cine pornește sau oprește încălzirea: oaspeții (cu numele scris în pagina camerei), evenimentele, Eco sau administrarea.</p>' + logToggle(r, all);
+    var n = LOG_MORE[r.id] ? 60 : 12;
+    return '<ol class="rlog">' + list.slice(0, n).map(function (a) {
+      return '<li class="w-' + whoKind(a) + (a.action === "heat_start" ? " on" : a.action === "heat_stop" ? " off" : "") + '"><time>' + when(a.ts) + '</time><span class="who">' + esc(whoText(a)) +
+        "</span><span>" + changeText(a) + "</span></li>";
+    }).join("") + "</ol>" +
+      '<div class="btns">' + (list.length > n ? '<button type="button" class="small" data-logmore="' + esc(r.id) + '">Mai multe</button>' : "") + logToggle(r, all) + "</div>";
+  }
+  function logToggle(r, all) {
+    return '<button type="button" class="small" data-logall="' + esc(r.id) + '">' + (all ? "Doar încălzirea" : "Toate modificările camerei") + "</button>";
+  }
 
   // One line under each section's title: what is set, without opening it.
   function nowSummary(r) {
@@ -757,7 +822,7 @@
     var words = fold(LOG_Q).split(/\s+/).filter(Boolean);
     var shown = LOGS.filter(function (a) {
       if (LOG_ACTION !== "all" && a.action !== LOG_ACTION) return false;
-      var h = fold([a.room, roomById(a.room) ? roomById(a.room).name : "", a.action, a.client, changeText(a)].join(" "));
+      var h = fold([a.room, roomById(a.room) ? roomById(a.room).name : "", a.action, a.client, whoText(a), changeText(a)].join(" "));
       return words.every(function (w) { return h.indexOf(w) !== -1; });
     });
     Live.list($("#audit tbody"), shown.map(auditRow).join("") || '<tr data-key="none"><td colspan="4" class="muted">Nicio modificare' + (LOGS.length ? " nu se potrivește." : " încă.") + "</td></tr>");
@@ -765,7 +830,7 @@
   }
   function auditRow(a) {
     return "<tr data-key=\"" + esc(a.ts + "|" + a.room + "|" + a.action) + "\" data-room=\"" + esc(a.room) + "\"><td class=\"a-time\">" + when(a.ts) +
-      "</td><td class=\"a-room\">" + esc(roomById(a.room) ? roomById(a.room).name : a.room) + "</td><td class=\"a-change\">" + changeText(a) + "</td><td class=\"mono a-client\">" + esc(a.client) + "</td></tr>";
+      "</td><td class=\"a-room\">" + esc(roomById(a.room) ? roomById(a.room).name : a.room) + "</td><td class=\"a-change\">" + changeText(a) + "</td><td class=\"a-client\" title=\"" + esc(a.client) + "\">" + esc(whoText(a)) + "</td></tr>";
   }
   $("#logq").addEventListener("input", function () { LOG_Q = this.value; renderAudit(); });
   $("#log-action-filter").addEventListener("change", function () { LOG_ACTION = this.value; renderAudit(); });
@@ -798,6 +863,10 @@
       case "heating_paused": return "Încălzire oprită pentru „" + esc(a.summary || "eveniment") + "” până la " + hm(a.until) + (a.client === "admin" ? "" : " (oaspeți)");
       case "heating_resumed": return "Încălzirea a pornit din nou (" + (a.reason === "cold" ? "camera s-a răcit" : a.reason === "timer" ? "ora aleasă a trecut"
         : a.client === "admin" ? "din administrare" : "de oaspeți") + ")";
+      case "heat_start": return "<b>A pornit încălzirea</b>: " + esc(causeText(a)) + (a.cause === "event" && a.target != null ? ", țintă " + num(a.target) + " °C" : "") + (a.shadow ? " · simulare" : "");
+      case "heat_stop": return "<b>S-a oprit încălzirea</b> (" + esc(causeText(a)) + (a.since ? ", a mers " + esc(span(a.since, a.ts)) : "") + ")" +
+        (a.reason === "paused" ? " · destul de cald" : "") + (a.shadow ? " · simulare" : "");
+      case "guest_preset": return "Pagina camerei: " + (a.new === "eco" || /eco|away/i.test(a.new || "") ? "Eco" : "Încălzire") + " (preset " + esc(presetLabel(a.new || "none")) + ")";
       case "event_on": return "Termostat la " + num(a.new) + " °C pentru " + esc(a.summary || "eveniment");
       case "heating_target": return "Încălzire manuală la " + num(a.new) + " °C, până la " + hm(a.until);
       case "default_temperature": return "Setările camerei: " + num(a.old) + " → " + num(a.new) + " °C (după încălzirea manuală)";
@@ -827,6 +896,10 @@
       default: return esc(a.action) + " " + esc(a.new || "");
     }
   }
+  function span(since, ts) {
+    var m = Math.max(0, Math.round((ts * 1000 - new Date(since).getTime()) / 60000));
+    return m < 60 ? m + " min" : Math.floor(m / 60) + " h" + (m % 60 ? " " + (m % 60) + " min" : "");
+  }
   function modeName(m) { return m === "active" ? "Activ" : m === "shadow" ? "Simulare" : m; }
 
   // ------------------------------------------------------------ loading
@@ -850,6 +923,7 @@
           Plant.refresh().then(function () { renderRooms(SEL); }).catch(function () { PLANT_AT = 0; });
         }
         renderRooms();
+        loadRoomLog(SEL);  // SEL is known only now on the first load (desktop picks the first room)
         $("#empty").hidden = rooms.length > 0;
         $(".rooms-wrap").hidden = rooms.length === 0;
         $("#filters").hidden = rooms.length === 0;
@@ -918,6 +992,10 @@
     if (ev.target.closest("[data-close]")) return closeRoom(false);
     var jb = ev.target.closest("button[data-jump]");
     if (jb) return jump(jb.getAttribute("data-jump"));
+    var lm = ev.target.closest("button[data-logmore]");
+    if (lm) { LOG_MORE[lm.getAttribute("data-logmore")] = true; return renderPanel(); }
+    var la = ev.target.closest("button[data-logall]");
+    if (la) { var lk = la.getAttribute("data-logall") + ":all"; LOG_MORE[lk] = !LOG_MORE[lk]; return renderPanel(); }
     var pb = ev.target.closest("button[data-pause]");
     if (pb) {
       var pid = pb.getAttribute("data-room"), pact = pb.getAttribute("data-pause");

@@ -53,7 +53,10 @@
       paused_title: "Încălzirea e oprită până la {time}", paused_msg: "Pornește singură dacă temperatura scade sub {t} °C.",
       paused_by_admin: "Oprită de administrator.", resume: "Pornește din nou",
       ok_paused: "Încălzirea s-a oprit până la <b>{time}</b>", ok_resumed: "Încălzirea a pornit din nou",
-      e_no_event: "Nu e niciun eveniment în desfășurare.", e_not_paused: "Încălzirea nu mai este oprită."
+      e_no_event: "Nu e niciun eveniment în desfășurare.", e_not_paused: "Încălzirea nu mai este oprită.",
+      your_name: "Numele dvs.", your_name_help: "Obligatoriu ca să porniți sau să opriți încălzirea. Apare în jurnalul administratorului.",
+      name_ph: "Ex.: Maria Popescu", e_name_required: "Scrieți-vă numele mai sus, apoi încercați din nou.",
+      started_by: "Pornită de {name}.", paused_by: "Oprită de {name}."
     },
     en: {
       loading: "Loading…", live: "Live", offline: "Reconnecting…", target: "Target", now: "Now",
@@ -105,7 +108,10 @@
       paused_title: "Heating stopped until {time}", paused_msg: "It starts again by itself if the room drops below {t} °C.",
       paused_by_admin: "Stopped by the staff.", resume: "Heat again",
       ok_paused: "Heating stopped until <b>{time}</b>", ok_resumed: "Heating is on again",
-      e_no_event: "No event is running now.", e_not_paused: "The heating is no longer stopped."
+      e_no_event: "No event is running now.", e_not_paused: "The heating is no longer stopped.",
+      your_name: "Your name", your_name_help: "Required to turn the heating on or off. It is shown in the administrator's log.",
+      name_ph: "e.g. Maria Smith", e_name_required: "Enter your name above, then try again.",
+      started_by: "Started by {name}.", paused_by: "Stopped by {name}."
     }
   };
 
@@ -186,6 +192,7 @@
     document.documentElement.lang = lang;
     document.title = (room ? room.name + " · " : "") + t("title");
     document.querySelectorAll("[data-i18n]").forEach(function (el) { el.textContent = t(el.getAttribute("data-i18n")); });
+    $("who-name").placeholder = t("name_ph");
     document.querySelectorAll(".lang b").forEach(function (b) { b.classList.toggle("on", b.getAttribute("data-lang") === lang); });
   }
 
@@ -241,6 +248,7 @@
     var canChange = c.available && room.connected && !room.view_only;
     $("minus").hidden = $("plus").hidden = !!room.view_only;
     $("viewonly").hidden = !room.view_only;
+    $("who").hidden = !!room.view_only;
     $("limits").hidden = !!room.view_only;
     $("minus").disabled = !canChange || shown <= c.min;
     $("plus").disabled = !canChange || shown >= c.max;
@@ -408,7 +416,7 @@
         setTimeout(function () { if (awaiting != null) { awaiting = null; renderControl(); } }, 10000);
       } else {
         pending = null; awaiting = null; undoValue = null;
-        showToast(esc(res.status === 429 ? t("err_rate") : (res.status === 0 ? t("err_offline") : t("err_generic"))), false, true);
+        showToast(esc(errText(res)), false, true);
         if (res.status === 404) return showInvalid();
         if (res.status === 401) return load();
       }
@@ -416,12 +424,37 @@
     });
   }
 
+  // The person's name goes with every change (mandatory); remembered on this phone.
+  var NAME_KEY = "rcp-name";
+  function guestName() { return $("who-name").value.replace(/\s+/g, " ").trim(); }
+  function askName() {
+    var w = $("who");
+    w.classList.add("need");
+    w.scrollIntoView({ block: "center", behavior: "smooth" });
+    $("who-name").focus({ preventScroll: true });
+  }
+  function errText(res) {
+    if (res.body && res.body.error === "name_required") return t("e_name_required");
+    return res.status === 429 ? t("err_rate") : (res.status === 0 ? t("err_offline") : t("err_generic"));
+  }
+
   function post(path, body) {
+    if (path !== "/pin") {
+      var name = guestName();
+      if (name.length < 2) {
+        askName();
+        return Promise.resolve({ ok: false, status: 400, body: { error: "name_required" } });
+      }
+      body = Object.assign({}, body, { name: name });
+    }
     return fetch(api + path, {
       method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
       credentials: "same-origin", cache: "no-store"
     }).then(function (r) {
-      return r.json().catch(function () { return {}; }).then(function (b) { return { ok: r.ok, status: r.status, body: b }; });
+      return r.json().catch(function () { return {}; }).then(function (b) {
+        if (b && b.error === "name_required") askName();
+        return { ok: r.ok, status: r.status, body: b };
+      });
     }).catch(function () { return { ok: false, status: 0, body: {} }; });
   }
 
@@ -569,7 +602,8 @@
     if (p) {
       $("pause-ic").innerHTML = PAUSED_IC;
       $("pause-title").textContent = t("paused_title", { time: fmtTime(p.until) });
-      $("pause-msg").textContent = (p.by === "admin" ? t("paused_by_admin") + " " : "") + t("paused_msg", { t: fmtT(p.resume_below) });
+      var by = p.name ? t("paused_by", { name: p.name }) : (p.by === "admin" ? t("paused_by_admin") : "");
+      $("pause-msg").textContent = (by ? by + " " : "") + t("paused_msg", { t: fmtT(p.resume_below) });
       key = "resume|" + lang;
       btns = '<button type="button" class="pri" data-pause="resume">' + esc(t("resume")) + "</button>";
     } else {
@@ -607,7 +641,8 @@
     if (h) {
       $("hold-title").textContent = t(h.kind === "planned" ? "plan_on_title" : "hold_on_title", { t: fmtT(c.target != null ? c.target : h.target) });
       var dw = dayWord(h.end);
-      $("hold-msg").innerHTML = t(dw ? "hold_on_msg_day" : "hold_on_msg", { time: fmtTime(h.end), day: esc(dw || ""), left: esc(leftText(new Date(h.end) - now)) });
+      $("hold-msg").innerHTML = t(dw ? "hold_on_msg_day" : "hold_on_msg", { time: fmtTime(h.end), day: esc(dw || ""), left: esc(leftText(new Date(h.end) - now)) }) +
+        (h.name ? " " + esc(t("started_by", { name: h.name })) : "");
       var inp = $("hold-until");
       if (document.activeElement !== inp && inp.getAttribute("data-for") !== h.end) { inp.value = hhmm(new Date(h.end)); inp.setAttribute("data-for", h.end); }
     } else {
@@ -731,6 +766,12 @@
   $("lang-btn").addEventListener("click", toggleLang);
   $("lang-btn-2").addEventListener("click", toggleLang);
   $("pin-form").addEventListener("submit", submitPin);
+  try { $("who-name").value = localStorage.getItem(NAME_KEY) || ""; } catch (e) { /* private mode */ }
+  $("who-name").addEventListener("input", function () {
+    $("who").classList.remove("need");
+    try { localStorage.setItem(NAME_KEY, guestName()); } catch (e) { /* ignore */ }
+  });
+  $("who-name").addEventListener("keydown", function (ev) { if (ev.key === "Enter") ev.target.blur(); });
   $("modes").addEventListener("click", function (ev) {
     var pb = ev.target.closest("button[data-preset]");
     if (pb && !pb.disabled) {
@@ -739,14 +780,14 @@
       return post("/preset", { preset: key }).then(function (res) {
         if (res.ok) { onRoom(res.body.room); showToast(esc(t("ok_preset_" + key))); }
         else if (res.status === 401) load();
-        else showToast(esc(res.status === 429 ? t("err_rate") : t("err_generic")), false, true);
+        else showToast(esc(errText(res)), false, true);
         if (room) renderControl();
       });
     }
     var b = ev.target.closest("button[data-mode]");
     if (!b) return;
     post("/mode", { hvac_mode: b.getAttribute("data-mode") }).then(function (res) {
-      if (!res.ok) showToast(esc(res.status === 429 ? t("err_rate") : t("err_generic")), false, true);
+      if (!res.ok) showToast(esc(errText(res)), false, true);
     });
   });
   window.addEventListener("hashchange", route);

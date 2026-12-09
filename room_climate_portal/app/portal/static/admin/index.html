@@ -70,7 +70,7 @@
 <main id="view-changes" hidden>
   <h2>Modificări recente</h2>
   <div class="filters" id="log-filter">
-    <input type="search" id="logq" placeholder="Caută în jurnal (cameră, modificare, telefon)…" autocomplete="off" aria-label="Caută în jurnal">
+    <input type="search" id="logq" placeholder="Caută în jurnal (cameră, modificare, nume)…" autocomplete="off" aria-label="Caută în jurnal">
     <div class="filter-select">
       <label for="log-action-filter">Acțiune:</label>
       <select id="log-action-filter">
@@ -83,6 +83,8 @@
         <option value="set_hvac_mode">Mod termostat</option>
         <option value="set_temperature">Temperatură</option>
         <option value="rotate_token">Cod QR nou</option>
+        <option value="heat_start">Pornire încălzire (de ce / cine)</option>
+        <option value="heat_stop">Oprire încălzire</option>
         <option value="heating_on">Încălzire pornită</option>
         <option value="heating_until">Încălzire până la</option>
         <option value="heating_planned">Încălzire planificată</option>
@@ -109,7 +111,7 @@
     <span class="count" id="log-count"></span>
   </div>
   <table id="audit">
-    <thead><tr><th>Ora</th><th>Cameră</th><th>Modificare</th><th>Telefon</th></tr></thead>
+    <thead><tr><th>Ora</th><th>Cameră</th><th>Modificare</th><th>Cine</th></tr></thead>
     <tbody></tbody>
   </table>
 </main>

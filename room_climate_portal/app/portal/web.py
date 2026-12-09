@@ -13,6 +13,7 @@ from pathlib import Path
 import segno
 from aiohttp import web
 
+from .audit import ACTOR
 from .core import Portal, RateLimited
 from .holds import HoldError
 from .ha import HAError
@@ -83,6 +84,15 @@ async def guest_headers(request: web.Request, handler):
     return resp
 
 
+NAME_MAX = 40
+
+
+def clean_name(value) -> str:
+    """The person's name sent by the room page: printable, single spaces, at most NAME_MAX characters."""
+    text = "".join(ch if ch.isprintable() else " " for ch in str(value or ""))
+    return " ".join(text.split())[:NAME_MAX]
+
+
 def client_ip(request: web.Request, portal: Portal) -> str:
     if portal.options.trust_proxy_headers:
         fwd = request.headers.get("X-Forwarded-For", "")
@@ -143,6 +153,13 @@ def build_guest_app(portal: Portal) -> web.Application:
         if portal.view_only(room_id):
             raise error(web.HTTPForbidden, {"error": "view_only"})
         return room_id
+
+    def guest_actor(data: dict) -> None:
+        """Every change from the room page carries the name of the person making it (mandatory)."""
+        name = clean_name(data.get("name"))
+        if len(name) < 2:
+            raise error(web.HTTPBadRequest, {"error": "name_required"})
+        ACTOR.set({"by": "guest", "name": name})
 
     def is_https(request: web.Request) -> bool:
         if request.secure:
@@ -245,6 +262,7 @@ def build_guest_app(portal: Portal) -> web.Application:
     async def setpoint(request):
         room_id = authorize_change(request)
         data = await _body(request)
+        guest_actor(data)
         try:
             value = float(data.get("temperature"))
         except (TypeError, ValueError):
@@ -265,6 +283,7 @@ def build_guest_app(portal: Portal) -> web.Application:
     async def mode(request):
         room_id = authorize_change(request)
         data = await _body(request)
+        guest_actor(data)
         client = portal.tokens.client_id(client_ip(request, portal))
         try:
             applied = await portal.set_mode(room_id, str(data.get("hvac_mode", "")), client)
@@ -282,6 +301,7 @@ def build_guest_app(portal: Portal) -> web.Application:
     async def guest_preset(request):
         room_id = authorize_change(request)
         data = await _body(request)
+        guest_actor(data)
         client = portal.tokens.client_id(client_ip(request, portal))
         try:
             snap = await portal.guest_preset(room_id, str(data.get("preset", "")), client)
@@ -297,6 +317,7 @@ def build_guest_app(portal: Portal) -> web.Application:
     async def hold(request):
         room_id = authorize_change(request)
         data = await _body(request)
+        guest_actor(data)
         client = portal.tokens.client_id(client_ip(request, portal))
         try:
             snap = await portal.hold_action(room_id, data, client)
@@ -325,6 +346,9 @@ def _sse(message: dict) -> bytes:
 async def ingress_only(request: web.Request, handler):
     if os.environ.get("PORTAL_ADMIN_OPEN") != "1" and request.remote not in INGRESS_IPS:
         raise web.HTTPForbidden(text="Administrarea se deschide doar din Home Assistant.")
+    # HA ingress names the logged-in user; changes from the admin page are logged with it.
+    user = clean_name(request.headers.get("X-Remote-User-Display-Name") or request.headers.get("X-Remote-User-Name"))
+    ACTOR.set({"by": "admin", "name": user or None})
     resp = await handler(request)
     _revalidate_static(request, resp)
     resp.headers.setdefault("X-Content-Type-Options", "nosniff")
@@ -381,6 +405,7 @@ def build_admin_app(portal: Portal) -> web.Application:
             "next_event": timed[0] if timed else None,
             "event_now": snap["event_now"],
             "pause": snap["pause"],
+            "heat_cause": snap["heat_cause"],
             "events": timed[:5],
             "open_pages": portal.watcher_count(rid),
             "pin_enabled": portal.pins.enabled(rid),

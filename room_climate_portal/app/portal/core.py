@@ -8,7 +8,7 @@ from collections import defaultdict, deque
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
-from .audit import AuditLog
+from .audit import AuditLog, actor_fields
 from .config import Options, Paths
 from .controller import (
     CLOSED_PRESET, HEARTBEAT_ENTITY, OPEN_PRESET, PAUSE_RESUME_DROP, ControlStore, Decision, decide_circuit, event_target,
@@ -34,6 +34,7 @@ PRUNE_INTERVAL_S = 86400
 MODEL_SESSIONS = 5000
 FORECAST_REFRESH_S = 1800
 SWITCH_CONFIRM_S = 300
+HEAT_STOP_MINUTES = 20  # a room counts as stopped after this long without a reason to heat
 MAINTAIN_MIN, MAINTAIN_MAX = 5.0, 25.0
 REASON_RO = {"preheat": "preîncălzire", "event": "eveniment", "event_no_sensor": "eveniment fără senzor", "setback": "temperatura minimă",
              "maintain": "Eco", "manual": "încălzire manuală",
@@ -104,6 +105,7 @@ class Portal:
         self.access = DefaultsStore(paths.access)  # {room: {"view_only": bool}}
         self.room_settings = DefaultsStore(paths.room_settings)  # {room: {"lead_minutes": int}}
         self.pauses = DefaultsStore(paths.pauses)  # {room: pause of the running event, see pause_for}
+        self.heat_causes = DefaultsStore(paths.heat_causes)  # {room: why it heats now, see _track_heat_causes}
         self._running_events: dict[tuple, dict] = {}  # (room, start, summary) -> event, while it heats
         self._event_targets: dict[tuple, float] = {}  # (room, start, summary) -> target set on the thermostat
         self.topology = Topology(paths.topology)
@@ -441,6 +443,7 @@ class Portal:
                         if (self.states[l.valve].get("state") == "on") != want:
                             await self._command(l.valve, "switch", "turn_on" if want else "turn_off", {}, d, now)
                 self.decisions[circuit] = d
+                self._track_heat_causes(needs, d, active, now_dt)
         await self._heartbeat(now)
 
     def _room_need(self, link, circuit: str, now: int, now_dt: datetime, is_open: bool, outdoor: float | None):
@@ -462,6 +465,62 @@ class Portal:
         return room_need(link, temp, events, now_dt, is_open=is_open, hysteresis=opts.hysteresis,
                          coast_min=coast, floor=floor, maintain=maintain, manual=self.manual_target(link.room_id),
                          paused=self.pause_for(link.room_id, now_dt) is not None)
+
+    # -------------------------------------------------------------- who/what makes a room heat
+    def _heat_cause(self, need, d: Decision, now: datetime) -> dict | None:
+        """Why this room heats now: its event, manual heating (with who started it), Eco, preheat.
+        A room that reached its target keeps its cause while the event or manual heating runs."""
+        rid = need.room
+        hold = self.holds.active(rid)
+        if need.reason == "manual" or (need.reason == "warm" and hold and self._event_running(rid, now) is None):
+            if hold:
+                return {"cause": "planned" if hold["kind"] == "planned" else "manual", "by": hold.get("by"),
+                        "name": hold.get("name"), "target": hold.get("target"), "key": hold["id"]}
+            return {"cause": "manual", "target": need.target, "key": "manual"}
+        if need.reason in ("event", "event_no_sensor", "warm", "coast"):
+            ev = self._event_running(rid, now)
+            if ev is not None:
+                return {"cause": "event", "summary": ev["summary"], "target": need.target, "key": ev["start"]}
+        if d.open and d.reason in ("preheat", "preheat_warm") and d.detail == rid:
+            ev = next((e for e in self.schedules.get(rid, []) if not e["all_day"]
+                       and datetime.fromisoformat(e["start"]) > now), None)
+            return {"cause": "preheat", "summary": ev["summary"] if ev else None, "key": ev["start"] if ev else "preheat"}
+        if need.heat and need.reason in ("maintain", "setback", "frost"):
+            return {"cause": need.reason, "target": need.target, "key": need.reason}
+        return None
+
+    def _track_heat_causes(self, needs: list, d: Decision, active: bool, now: datetime) -> None:
+        """Log when a room starts heating, for what (or whom), and when it stops. A stop counts only
+        after HEAT_STOP_MINUTES without a cause, so the thermostat's on/off cycles are not logged
+        (a "warm enough" pause counts at once; who paused it is in its own log line)."""
+        for need in needs:
+            rid = need.room
+            if rid not in self.rooms:
+                continue
+            cause = self._heat_cause(need, d, now)
+            cur = self.heat_causes.get(rid)
+            if cause is not None:
+                cause = {k: v for k, v in cause.items() if v is not None}
+                if cur and cur.get("cause") == cause["cause"] and cur.get("key") == cause.get("key"):
+                    if cur.get("idle_since"):
+                        self.heat_causes.clear(rid, "idle_since")
+                    continue
+                entry = {**cause, "since": now.isoformat(), "shadow": not active}
+                self.heat_causes.data[rid] = entry
+                self.heat_causes.update(rid)
+                self.audit.write(room=rid, action="heat_start", client="controller", prev=(cur or {}).get("cause"),
+                                 **{k: v for k, v in entry.items() if k not in ("key", "since")})
+                self.broadcast(rid, {"type": "room", "room": self.snapshot(rid)})
+            elif cur:
+                idle = cur.get("idle_since")
+                if not idle and need.reason != "paused":  # "warm enough" stops it at once
+                    self.heat_causes.update(rid, idle_since=now.isoformat())
+                elif need.reason == "paused" or now - datetime.fromisoformat(idle) >= timedelta(minutes=HEAT_STOP_MINUTES):
+                    self.heat_causes.remove(rid)
+                    done = {k: cur.get(k) for k in ("cause", "summary", "name", "by", "since") if cur.get(k) is not None}
+                    self.audit.write(room=rid, action="heat_stop", client="controller", reason=need.reason,
+                                     shadow=not active, **done)
+                    self.broadcast(rid, {"type": "room", "room": self.snapshot(rid)})
 
     # -------------------------------------------------------------- "warm enough": pausing a running event
     def event_now(self, room_id: str, now: datetime) -> dict | None:
@@ -498,7 +557,8 @@ class Portal:
         target = self.event_target_for(room.id, ev)
         self.pauses.update(room.id, event=ev["start"], summary=ev["summary"], until=until.isoformat(), end=ev["end"],
                            target=target, resume_below=round(target - PAUSE_RESUME_DROP, 1),
-                           by="admin" if client == "admin" else "guest", at=now.isoformat())
+                           by="admin" if client == "admin" else "guest", at=now.isoformat(),
+                           name=actor_fields().get("name"))
         if self.holds.active(room.id):
             self.holds.remove(self.holds.active(room.id)["id"])
         self.audit.write(room=room.id, action="heating_paused", until=until.isoformat(), summary=ev["summary"], client=client)
@@ -1199,6 +1259,7 @@ class Portal:
             "default_target": min(max(self.options.default_target_temp, lo), hi),
             "view_only": self.view_only(room.id),
             **self._pause_view(room.id),
+            "heat_cause": self.heat_causes.get(room.id),
             "guest_presets": [
                 {"key": key, "preset": preset, "on": attrs.get("preset_mode") == preset}
                 for key, preset in self._guest_presets().items()
@@ -1215,7 +1276,7 @@ class Portal:
             "event_now": {"summary": ev["summary"], "start": ev["start"], "end": ev["end"],
                           "target": self.event_target_for(room_id, ev),
                           "resume_below": round(self.event_target_for(room_id, ev) - PAUSE_RESUME_DROP, 1)} if ev else None,
-            "pause": {k: p[k] for k in ("until", "end", "summary", "resume_below", "by", "at")} if p else None,
+            "pause": {k: p.get(k) for k in ("until", "end", "summary", "resume_below", "by", "at", "name")} if p else None,
         }
 
     # -------------------------------------------------------------- fan-out

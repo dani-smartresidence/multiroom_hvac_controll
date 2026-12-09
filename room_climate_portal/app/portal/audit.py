@@ -4,10 +4,20 @@ from __future__ import annotations
 import json
 import time
 from collections import deque
+from contextvars import ContextVar
 from pathlib import Path
 
 MAX_BYTES = 5 * 1024 * 1024
 KEEP_LINES = 20000
+
+# Who makes the change in the request being handled: {"by": "guest" | "admin", "name": "..."}.
+# The guest page sends the person's name with every change; admin requests carry the HA user.
+ACTOR: ContextVar[dict | None] = ContextVar("actor", default=None)
+
+
+def actor_fields() -> dict:
+    actor = ACTOR.get() or {}
+    return {k: actor[k] for k in ("by", "name") if actor.get(k)}
 
 
 class AuditLog:
@@ -15,6 +25,9 @@ class AuditLog:
         self._path = path
 
     def write(self, **entry) -> None:
+        actor = ACTOR.get()
+        if actor and actor.get("name") and "name" not in entry:
+            entry["name"] = actor["name"]
         entry = {"ts": time.time(), **entry}
         self._path.parent.mkdir(parents=True, exist_ok=True)
         with self._path.open("a", encoding="utf-8") as fh:

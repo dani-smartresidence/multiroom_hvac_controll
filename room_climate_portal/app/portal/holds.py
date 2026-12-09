@@ -16,6 +16,8 @@ from datetime import datetime, time as dtime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
+from .audit import actor_fields
+
 MAX_PLANNED_PER_ROOM = 4
 
 
@@ -112,6 +114,7 @@ class HoldStore:
             "end": end.isoformat(),
             "target": target,
             "active": active,
+            **actor_fields(),
         }
         self.holds.append(hold)
         self.save()
@@ -135,4 +138,6 @@ class HoldStore:
 
     @staticmethod
     def public(h: dict) -> dict:
-        return {k: h[k] for k in ("id", "kind", "start", "end", "target", "active")}
+        out = {k: h[k] for k in ("id", "kind", "start", "end", "target", "active")}
+        out.update({k: h[k] for k in ("by", "name") if h.get(k)})
+        return out

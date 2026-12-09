@@ -187,6 +187,13 @@ a{color:inherit;text-decoration:none}
 @media (prefers-reduced-motion:reduce){.dial-card.is-heating .dial-arc,.dial-card.is-heating .state svg,.dial-card.is-heating .waves i{animation:none}.dial-card.is-heating .waves i{opacity:.6}}
 .viewonly{display:flex;align-items:center;gap:8px;margin:0 0 12px;padding:12px 14px;border-radius:14px;background:var(--track);color:var(--muted);font-size:13.5px;font-weight:500}
 .viewonly svg{flex:none}
+.who{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;padding:12px 14px}
+.who-l{font-weight:700;font-size:14px;flex:none}
+.who input{flex:1 1 160px;min-width:0;font:inherit;font-size:16px;padding:10px 12px;border-radius:12px;border:1px solid var(--line);background:var(--bg);color:inherit}
+.who-h{flex:1 0 100%;font-size:12.5px;color:var(--muted)}
+.who.need{border-color:var(--heat)}
+.who.need input{border-color:var(--heat);outline:2px solid color-mix(in srgb,var(--heat) 35%,transparent)}
+.who.need .who-h{color:var(--heat-ink)}
 .ctrl .btn[hidden]{display:flex!important;visibility:hidden}
 /* "Warm enough?": stop the heating of the running event */
 .pause.on{background:var(--heat-soft);border-color:color-mix(in srgb,var(--heat) 30%,transparent)}
