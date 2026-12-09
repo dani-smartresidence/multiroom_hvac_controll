@@ -56,6 +56,7 @@
     var now = Date.now(), ev = r.next_event, win = eventWindow(ev, now);
     var heating = isHeating(r) || !!r.circuit_on;
     if (r.category === "none") return { k: "off", text: "Nu se încălzește" };
+    if (r.maintenance) return { k: "off", text: "Centrală blocată · mentenanță" };
     if (r.below_frost) return { k: "issue", text: frostText(r), frost: true };
     if (r.hold) return { k: "heat", text: (r.hold.kind === "planned" ? "Perioadă planificată" : "Încălzire manuală") + " până la " + hm(r.hold.end) + (r.hold.name ? " · " + r.hold.name : "") };
     if (r.pause) return { k: "idle", text: "Încălzire oprită până la " + hm(r.pause.until) + " · " + r.pause.summary };
@@ -282,8 +283,8 @@
       section(r, "plant", "Instalație", plantSummary(r), plantBody(r), fold),
       section(r, "access", "Acces oaspeți", accessSummary(r), accessBody(r), fold)
     ];
-    var keys = ["head:" + r.id, "pause:" + r.id, "hero:" + r.id].concat(SECTIONS.map(function (x) { return "sec:" + r.id + ":" + x[0]; }));
-    Live.list(panel, head + pauseCard(r) + hero + nav + secs.join(""), force ? keys : null);
+    var keys = ["head:" + r.id, "maint:" + r.id, "pause:" + r.id, "hero:" + r.id].concat(SECTIONS.map(function (x) { return "sec:" + r.id + ":" + x[0]; }));
+    Live.list(panel, head + maintCard(r) + pauseCard(r) + hero + nav + secs.join(""), force ? keys : null);
   }
   function section(r, id, title, summary, body, folded) {
     var top = '<h3 class="ptitle">' + esc(title) + '</h3><span class="psum">' + summary + "</span>";
@@ -300,6 +301,15 @@
     sec.scrollIntoView({ behavior: "smooth", block: "start" });
   }
 
+  var WRENCH = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.5 2.5-2.4-.6-.6-2.4z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>';
+  // The room's boiler is blocked (Instalație → Blocat): its maintenance message, as the guests see it.
+  function maintCard(r) {
+    var m = r.maintenance;
+    if (!m) return "";
+    return '<div class="p-maint" data-key="maint:' + esc(r.id) + '"><span class="ricon">' + WRENCH + "</span><div><b>Centrala " + esc(m.boiler) +
+      " e blocată pentru mentenanță</b>" + esc(m.message || "Încălzirea este oprită temporar pentru mentenanță.") +
+      "<small>Nu pornește nimic, nici evenimentele. Oaspeții văd acest mesaj și nu pot schimba nimic. Se deblochează din Instalație → Centrale.</small></div></div>";
+  }
   // "Warm enough": stop the heating of the event running now. Shown first, and only while the room heats for it.
   function pauseCard(r) {
     var p = r.pause, e = r.event_now, id = esc(r.id), dis = HBUSY[r.id] ? " disabled" : "";
@@ -850,7 +860,7 @@
     preheat_warm: "cald înainte de eveniment", event: "eveniment", event_no_sensor: "eveniment fără senzor", frost: "antiîngheț",
     setback: "temperatura minimă de așteptare", coast: "oprire anticipată", test_a: "test A", test_b: "test B", idle: "nimic de încălzit",
     automation_on: "o automatizare preluată a fost repornită", maintain: "Eco", manual: "încălzire manuală",
-    paused: "destul de cald"
+    paused: "destul de cald", blocked: "centrală blocată pentru mentenanță"
   };
   var FIELD = { boiler: "centrală", circuit: "circuit", valve: "robinet", temperature: "senzor", category: "încălzire", comfort: "confort" };
   function reason(r) { return REASON[r] || String(r || "").replace(/_/g, " "); }
@@ -877,6 +887,8 @@
       case "heat_stop": return "<b>S-a oprit încălzirea</b> (" + esc(causeText(a)) + (a.since ? ", a mers " + esc(span(a.since, a.ts)) : "") + ")" +
         (a.reason === "paused" ? " · destul de cald" : "") + (a.shadow ? " · simulare" : "");
       case "guest_preset": return "Pagina camerei: " + (a.new === "eco" || /eco|away/i.test(a.new || "") ? "Eco" : "Încălzire") + " (preset " + esc(presetLabel(a.new || "none")) + ")";
+      case "blocked_override": return "<b>Pornită din afară cât e blocată</b> (panou sau Home Assistant): " + esc(a.entity) + " oprit din nou";
+      case "maintenance_message": return "Mesaj de mentenanță: " + esc(a.new || "textul implicit");
       case "event_on": return "Termostat la " + num(a.new) + " °C pentru " + esc(a.summary || "eveniment");
       case "heating_target": return "Încălzire manuală la " + num(a.new) + " °C, până la " + hm(a.until);
       case "default_temperature": return "Setările camerei: " + num(a.old) + " → " + num(a.new) + " °C (după încălzirea manuală)";
@@ -910,7 +922,7 @@
     var m = Math.max(0, Math.round((ts * 1000 - new Date(since).getTime()) / 60000));
     return m < 60 ? m + " min" : Math.floor(m / 60) + " h" + (m % 60 ? " " + (m % 60) + " min" : "");
   }
-  function modeName(m) { return m === "active" ? "Activ" : m === "shadow" ? "Simulare" : m; }
+  function modeName(m) { return m === "active" ? "Activ" : m === "shadow" ? "Simulare" : m === "blocked" ? "Blocat" : m; }
 
   // ------------------------------------------------------------ loading
   function load() {

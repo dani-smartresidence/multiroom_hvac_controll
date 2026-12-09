@@ -11,7 +11,7 @@ from zoneinfo import ZoneInfo
 from .audit import AuditLog, actor_fields
 from .config import Options, Paths
 from .controller import (
-    CLOSED_PRESET, HEARTBEAT_ENTITY, OPEN_PRESET, PAUSE_RESUME_DROP, ControlStore, Decision, decide_circuit, event_target,
+    CLOSED_PRESET, COMMANDING, HEARTBEAT_ENTITY, OPEN_PRESET, PAUSE_RESUME_DROP, ControlStore, Decision, decide_circuit, event_target,
     experiment_step, room_need,
 )
 from .datalog import DataLog
@@ -107,6 +107,7 @@ class Portal:
         self.pauses = DefaultsStore(paths.pauses)  # {room: pause of the running event, see pause_for}
         self.heat_causes = DefaultsStore(paths.heat_causes)  # {room: why it heats now, see _track_heat_causes}
         self._running_events: dict[tuple, dict] = {}  # (room, start, summary) -> event, while it heats
+        self._blocked_closed: set[str] = set()  # circuits of blocked boilers seen closed (opening again = from outside)
         self._event_targets: dict[tuple, float] = {}  # (room, start, summary) -> target set on the thermostat
         self.topology = Topology(paths.topology)
         self.datalog = DataLog(paths.heating_db)
@@ -405,6 +406,11 @@ class Portal:
             cfg = self.control.boiler(boiler.id)
             active = cfg["mode"] == "active"
             back_on = [a for a in cfg["takeover"] if (self.states.get(a) or {}).get("state") == "on"]
+            if cfg["mode"] == "blocked":
+                await self._blocked_tick(boiler, cfg, back_on, now, now_dt)
+                continue
+            for c in boiler.circuits:
+                self._blocked_closed.discard(c)
             if active and back_on:
                 # The watchdog or someone else turned a taken-over automation back on: never fight it.
                 self.control.set_boiler(boiler.id, "shadow")
@@ -445,6 +451,54 @@ class Portal:
                 self.decisions[circuit] = d
                 self._track_heat_causes(needs, d, active, now_dt)
         await self._heartbeat(now)
+
+    async def _blocked_tick(self, boiler: Boiler, cfg: dict, back_on: list[str], now: int, now_dt: datetime) -> None:
+        """Maintenance: keep every circuit (and valve) of the boiler closed. A circuit found open after it was
+        closed was started from elsewhere (the boiler panel, HA): close it again, log it and notify."""
+        for a in back_on:  # an automation turned back on would start the boiler again
+            try:
+                await self.ha.call_service("automation", "turn_off", {}, entity_id=a)
+            except HAError as err:
+                _LOGGER.warning("Cannot turn_off %s: %s", a, err)
+        for circuit in boiler.circuits:
+            st = self.states.get(circuit)
+            attrs = (st or {}).get("attributes") or {}
+            available = bool(st) and st.get("state") not in ("unavailable", "unknown")
+            is_open = attrs.get("preset_mode") == OPEN_PRESET
+            d = Decision(circuit, boiler.id, False, "blocked", cfg["message"])
+            await self._check_switched(circuit, attrs.get("preset_mode"), True, now)
+            if is_open and available:
+                if circuit in self._blocked_closed:
+                    self._blocked_closed.discard(circuit)
+                    name = self._entity_names.get(circuit) or attrs.get("friendly_name") or circuit
+                    self.audit.write(room=boiler.id, action="blocked_override", client="controller", entity=circuit)
+                    await self._notify(f"blocked_{circuit}", f"{boiler.name}: pornită deși e blocată",
+                                       f"{name} a fost pornit din afara add-on-ului (panoul centralei sau Home Assistant) "
+                                       "cât timp centrala e blocată pentru mentenanță. L-am oprit din nou.",
+                                       cooldown_s=1800, now=now)
+                sent = self._pending_switch.get(circuit)
+                if not (sent and sent[0] == CLOSED_PRESET and now - sent[1] < 120):  # give the last command time to land
+                    await self._command(circuit, "climate", "set_preset_mode", {"preset_mode": CLOSED_PRESET}, d, now)
+            elif not is_open and available:
+                self._blocked_closed.add(circuit)
+            for l in self.topology.rooms_on_circuit(circuit):
+                if l.valve and (self.states.get(l.valve) or {}).get("state") == "on":
+                    await self._command(l.valve, "switch", "turn_off", {}, d, now)
+                cur = self.heat_causes.remove(l.room_id)
+                if cur:
+                    done = {k: cur.get(k) for k in ("cause", "summary", "name", "by", "since") if cur.get(k) is not None}
+                    self.audit.write(room=l.room_id, action="heat_stop", client="controller", reason="blocked", **done)
+            self._preheat.pop(circuit, None)
+            self.decisions[circuit] = d
+
+    def maintenance(self, room_id: str) -> dict | None:
+        """The room's boiler is blocked for maintenance: its message (empty = the page's default text)."""
+        link = self.topology.link(room_id)
+        b = self.topology.boiler(link.boiler) if link and link.boiler else None
+        if not b:
+            return None
+        cfg = self.control.boiler(b.id)
+        return {"boiler": b.name, "message": cfg["message"]} if cfg["mode"] == "blocked" else None
 
     def _room_need(self, link, circuit: str, now: int, now_dt: datetime, is_open: bool, outdoor: float | None):
         """A room's need, with its coast time (from tau) and its setback floor before the next event."""
@@ -778,32 +832,43 @@ class Portal:
                 datetime.fromtimestamp(now, self.tz).isoformat(),
                 {"device_class": "timestamp", "friendly_name": "Semnal de funcționare controler încălzire", "icon": "mdi:heart-pulse",
                  "active_boilers": active,
+                 "blocked_boilers": [b.id for b in self.topology.boilers if self.control.boiler(b.id)["mode"] == "blocked"],
                  "takeover_automations": sorted({a for b in self.topology.boilers for a in self.control.boiler(b.id)["takeover"]
-                                                 if self.control.boiler(b.id)["mode"] == "active"})},
+                                                 if self.control.boiler(b.id)["mode"] in COMMANDING})},
             )
         except Exception as err:  # noqa: BLE001
             _LOGGER.warning("Cannot publish %s: %s", HEARTBEAT_ENTITY, err)
 
-    async def set_boiler_control(self, boiler_id: str, mode: str | None, takeover: list[str] | None, client: str = "admin") -> dict:
-        """Change a boiler's mode or takeover automations. Active turns the takeover automations off, shadow back on."""
+    async def set_boiler_control(self, boiler_id: str, mode: str | None, takeover: list[str] | None, client: str = "admin",
+                                 message: str | None = None) -> dict:
+        """Change a boiler's mode, takeover automations or maintenance message. Active and blocked turn the
+        takeover automations off, shadow back on."""
         if not self.topology.boiler(boiler_id):
             raise KeyError(boiler_id)
         before = self.control.boiler(boiler_id)
-        after = self.control.set_boiler(boiler_id, mode, takeover)
-        if after["mode"] != before["mode"] or (after["mode"] == "active" and after["takeover"] != before["takeover"]):
-            if after["mode"] == "active":
+        after = self.control.set_boiler(boiler_id, mode, takeover, message)
+        was, now_cmd = before["mode"] in COMMANDING, after["mode"] in COMMANDING
+        if now_cmd != was or (now_cmd and after["takeover"] != before["takeover"]):
+            if now_cmd:
                 off = after["takeover"]
-                on = [a for a in before["takeover"] if a not in after["takeover"]] if before["mode"] == "active" else []
+                on = [a for a in before["takeover"] if a not in after["takeover"]] if was else []
             else:
-                off, on = [], before["takeover"] if before["mode"] == "active" else []
+                off, on = [], before["takeover"] if was else []
             for service, autos in (("turn_off", off), ("turn_on", on)):
                 for a in autos:
                     try:
                         await self.ha.call_service("automation", service, {}, entity_id=a)
                     except HAError as err:
                         _LOGGER.warning("Cannot %s %s: %s", service, a, err)
-        self.audit.write(room=boiler_id, action="control_mode", client=client, old=before["mode"], new=after["mode"],
-                         takeover=after["takeover"])
+        if after["mode"] != before["mode"] or after["takeover"] != before["takeover"]:
+            self.audit.write(room=boiler_id, action="control_mode", client=client, old=before["mode"], new=after["mode"],
+                             takeover=after["takeover"])
+        if after["message"] != before["message"]:
+            self.audit.write(room=boiler_id, action="maintenance_message", client=client, old=before["message"], new=after["message"])
+        if after["mode"] != before["mode"] or after["message"] != before["message"]:
+            for link in self.topology.links.values():
+                if link.boiler == boiler_id and link.room_id in self.rooms:
+                    self.broadcast(link.room_id, {"type": "room", "room": self.snapshot(link.room_id)})
         return after
 
     def control_view(self) -> dict:
@@ -1261,6 +1326,7 @@ class Portal:
             "view_only": self.view_only(room.id),
             **self._pause_view(room.id),
             "heat_cause": self.heat_causes.get(room.id),
+            "maintenance": self.maintenance(room.id),
             "guest_presets": [
                 {"key": key, "preset": preset, "on": attrs.get("preset_mode") == preset}
                 for key, preset in self._guest_presets().items()

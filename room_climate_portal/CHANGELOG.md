@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.30.0
+- **Centrală blocată pentru mentenanță**: al treilea mod la Instalație → Centrale, lângă Simulare și Activ.
+  Pe **Blocat**, toate circuitele centralei rămân oprite și robinetele închise, orice ar cere camerele. Dacă
+  cineva o pornește din panou sau din Home Assistant, add-on-ul o oprește din nou în cel mult un minut, scrie
+  asta în Modificări și trimite o notificare.
+- **Mesaj de mentenanță**: textul ales la blocare (sau din detaliile centralei) apare pe pagina din codul QR a
+  fiecărei camere a centralei, în locul butoanelor, și pe pagina camerei din administrare. Oaspeții nu pot
+  schimba nimic cât e blocată. Fără text propriu, pagina arată „Încălzirea este oprită temporar pentru
+  mentenanță.”
+
 ## 0.29.2
 - **Camere arată când ajunge camera la țintă**: cât timp se preîncălzește pentru un eveniment, rândul camerei
   și pagina ei arată „întârzie: ajunge la țintă pe la 22:18” (cu portocaliu) sau „la timp, ajunge la țintă pe

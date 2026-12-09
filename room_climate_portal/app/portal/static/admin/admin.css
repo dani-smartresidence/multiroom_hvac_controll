@@ -452,6 +452,7 @@ svg.chart{width:100%;max-width:760px;height:auto;display:block}
 .bc-head>div{min-width:0;overflow-wrap:anywhere}
 .mode-seg{flex:none}
 .mode-seg button.on.act{background:var(--accent);color:#fff}
+.mode-seg button.on.blk{background:var(--issue);color:var(--card)}
 .bstate{display:flex;gap:12px;align-items:center;padding:10px 12px;border-radius:12px;background:var(--off-bg)}
 .bstate>div{display:flex;flex-direction:column;min-width:0}
 .bstate span:not(.ricon){font-size:13px;color:var(--muted)}
@@ -525,7 +526,7 @@ svg.chart{width:100%;max-width:760px;height:auto;display:block}
   body.boiler-open{overflow:hidden}
   .bd-head{position:sticky;top:0;z-index:2;background:var(--bg);padding:8px}
   .bd-top{display:flex;flex-direction:column;gap:12px;padding:16px}
-  .bd-top .mode-seg{display:grid;grid-template-columns:1fr 1fr}
+  .bd-top .mode-seg{display:grid;grid-template-columns:1fr 1fr 1fr}
   .bd-top .mode-seg button{padding:12px}
   .bd-tabs{display:grid;position:sticky;top:61px;z-index:1;margin:0 16px}
   .bd-cols{display:block;padding:0 16px}
@@ -561,3 +562,13 @@ svg.chart{width:100%;max-width:760px;height:auto;display:block}
 .rlog li.w-event .who{background:var(--idle-bg);color:var(--idle)}
 .rlog li > span:last-child{grid-column:1/-1}
 #sec-log .btns{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+
+/* Boiler blocked for maintenance */
+.bmaint{grid-column:1/-1;padding:12px 14px;border-radius:12px;background:var(--soft);margin-bottom:12px}
+.bmaint.on{background:var(--issue-bg)}
+.bmaint .hrow{display:flex;gap:8px;align-items:center}
+.bmaint input{flex:1;min-width:0;font:inherit;padding:8px 10px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:inherit}
+.p-maint{margin:12px 16px 0;padding:14px 16px;border-radius:16px;background:var(--issue-bg);color:var(--ink);display:flex;gap:12px;align-items:flex-start}
+.p-maint b{display:block;color:var(--issue)}
+.p-maint small{display:block;color:var(--muted);margin-top:2px}
+@media (min-width:901px){.p-maint{margin:0 0 12px;grid-column:1/-1}}

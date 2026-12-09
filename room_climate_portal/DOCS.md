@@ -301,12 +301,21 @@ temperatura camerei la începutul evenimentului și când a ajuns camera la țin
 
 ## 11. Comanda încălzirii (comutarea circuitelor)
 
-Fiecare card din Instalație → **Centrale** are butoanele pentru unul din două moduri:
+Fiecare card din Instalație → **Centrale** are butoanele pentru unul din trei moduri:
 
 - **Simulare** (implicit): add-on-ul decide în fiecare minut ce ar face cu circuitul și arată decizia
   („Ar porni: preîncălzire pentru Sala Mare”). Nu se trimite nimic la HA.
 - **Activ**: add-on-ul comută circuitul (presetul `Winter` ca să pornească, `Summer` ca să oprească) și
   robinetele (switch-urile) camerelor de pe el.
+- **Blocat** (mentenanță): toate circuitele centralei rămân pe `Summer` și robinetele închise, orice ar
+  cere evenimentele, Eco, încălzirea manuală sau oaspeții. Dacă cineva pornește un circuit din panoul
+  centralei sau din Home Assistant, add-on-ul îl oprește din nou la următoarea verificare (în cel mult un
+  minut, fără așteptarea `min_switch_minutes`), scrie „Pornită din afară cât e blocată” în Modificări și
+  trimite o notificare. Automatizările preluate rămân oprite, ca pe Activ. Paginile camerelor (administrare
+  și codul QR) arată **mesajul de mentenanță** al centralei (Instalație → centrala → Detalii, sau la
+  apăsarea pe Blocat) și oaspeții nu mai pot schimba nimic. Antiînghețul rămâne doar alertă. Add-on-ul vede
+  doar ce apare în Home Assistant: o pornire din panou care nu schimbă presetul circuitului în HA, sau una
+  făcută cât add-on-ul sau HA sunt oprite, nu poate fi împiedicată.
 
 Un circuit pornește pentru:
 

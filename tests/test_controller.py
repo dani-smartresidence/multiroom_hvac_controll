@@ -78,11 +78,11 @@ def test_decide_priority_and_idle():
 
 def test_control_store(tmp_path):
     store = ControlStore(tmp_path / "control.json")
-    assert store.boiler("sala_plen") == {"mode": "shadow", "takeover": []}
+    assert store.boiler("sala_plen") == {"mode": "shadow", "takeover": [], "message": ""}
     store.set_boiler("sala_plen", "active", ["automation.b", "automation.a", "automation.a"])
     store.switched("climate.sala_plen1", 123)
     again = ControlStore(tmp_path / "control.json")
-    assert again.boiler("sala_plen") == {"mode": "active", "takeover": ["automation.a", "automation.b"]}
+    assert again.boiler("sala_plen") == {"mode": "active", "takeover": ["automation.a", "automation.b"], "message": ""}
     assert again.last_switch("climate.sala_plen1") == 123
     with pytest.raises(ValueError):
         store.set_boiler("sala_plen", "on")
