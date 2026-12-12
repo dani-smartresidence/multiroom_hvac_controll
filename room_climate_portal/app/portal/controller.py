@@ -12,7 +12,8 @@ Every boiler is in one of three modes, chosen on the admin page:
 Once a minute each circuit is decided from its rooms:
 
 * preheat: from the estimated start (model.py) until the event, until the room is at its target;
-* event: while an event runs in a room on the circuit, hysteresis of ±``hysteresis`` around the target
+* event: while an event runs in a room on the circuit: on at target − ``hysteresis_minus``, off at target +
+  ``hysteresis_plus`` (negative: off before the target, for rooms that keep warming after the boiler stops)
   (no sensor: open for the whole event);
 * eco: between events a room is kept at its Eco temperature (``maintain``, set per room on the admin page);
 * setback: before an event within ``setback_horizon_hours``, a room is kept above the lowest temperature
@@ -90,8 +91,21 @@ def event_target(ev: dict, link: RoomLink) -> float:
     return ev["target"] if ev.get("target_set") or link.comfort is None else link.comfort
 
 
+def band(hysteresis) -> tuple[float, float]:
+    """(minus, plus) from a number (same both ways) or a (minus, plus) pair."""
+    if isinstance(hysteresis, (int, float)):
+        return float(hysteresis), float(hysteresis)
+    return float(hysteresis[0]), float(hysteresis[1])
+
+
+def wants_heat(temp: float, target: float, is_open: bool, hysteresis) -> bool:
+    """Closed: start at target − minus. Open: keep heating until target + plus (plus < 0 stops before the target)."""
+    minus, plus = band(hysteresis)
+    return temp < target + plus if is_open else temp <= target - minus
+
+
 def room_need(link: RoomLink, temp: float | None, events: list[dict], now: datetime, *, is_open: bool,
-              hysteresis: float, coast_min: float = 0.0, floor: float | None = None,
+              hysteresis: float | tuple[float, float], coast_min: float = 0.0, floor: float | None = None,
               maintain: float | None = None, manual: float | None = None, paused: bool = False) -> RoomNeed:
     """What one room asks of its circuit right now (preheat is decided per circuit). ``maintain`` is the
     temperature the admin wants kept between events in this room; the higher of it and ``floor`` wins.
@@ -103,7 +117,7 @@ def room_need(link: RoomLink, temp: float | None, events: list[dict], now: datet
     if manual is not None and (ev is None or manual > event_target(ev, link)):
         if temp is None:
             return RoomNeed(link.room_id, True, "manual", None, manual)
-        heat = temp < manual + hysteresis if is_open else temp <= manual - hysteresis
+        heat = wants_heat(temp, manual, is_open, hysteresis)
         if heat:
             return RoomNeed(link.room_id, True, "manual", temp, manual)
         if ev is None:
@@ -112,7 +126,7 @@ def room_need(link: RoomLink, temp: float | None, events: list[dict], now: datet
         keep, why = floor, "setback"
         if maintain is not None and (keep is None or maintain >= keep):
             keep, why = maintain, "maintain"
-        if keep is not None and temp is not None and (temp < keep or (is_open and temp < keep + hysteresis)):
+        if keep is not None and temp is not None and wants_heat(temp, keep, is_open, hysteresis):
             return RoomNeed(link.room_id, True, why, temp, keep, floor=keep)
         return RoomNeed(link.room_id, False, "idle", temp, floor=keep)
     target = event_target(ev, link)
@@ -122,12 +136,12 @@ def room_need(link: RoomLink, temp: float | None, events: list[dict], now: datet
         return RoomNeed(link.room_id, False, "coast", temp, target, coast_min=coast_min)
     if temp is None:
         return RoomNeed(link.room_id, True, "event_no_sensor", None, target, coast_min=coast_min)
-    heat = temp < target + hysteresis if is_open else temp <= target - hysteresis
+    heat = wants_heat(temp, target, is_open, hysteresis)
     return RoomNeed(link.room_id, heat, "event" if heat else "warm", temp, target, coast_min=coast_min)
 
 
 def decide_circuit(circuit: str, boiler: str | None, needs: list[RoomNeed], estimate: dict | None, now_ts: int,
-                   *, is_open: bool, hysteresis: float, preheat_temp: float | None) -> Decision:
+                   *, is_open: bool, hysteresis: float | tuple[float, float], preheat_temp: float | None) -> Decision:
     """Open for preheat, a running event, manual heating, the setback floor or a room's Eco temperature; closed otherwise."""
     for reason in ("event", "event_no_sensor", "manual", "setback", "maintain"):
         hit = [n for n in needs if n.heat and n.reason == reason]
@@ -137,8 +151,7 @@ def decide_circuit(circuit: str, boiler: str | None, needs: list[RoomNeed], esti
         target = estimate["target"]
         if preheat_temp is None:
             return Decision(circuit, boiler, True, "preheat", estimate["room"], needs)
-        warm = preheat_temp >= target + hysteresis if is_open else preheat_temp > target - hysteresis
-        if not warm:
+        if wants_heat(preheat_temp, target, is_open, hysteresis):
             return Decision(circuit, boiler, True, "preheat", estimate["room"], needs)
         return Decision(circuit, boiler, False, "preheat_warm", estimate["room"], needs)
     coasting = [n for n in needs if n.reason == "coast"]

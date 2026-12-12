@@ -322,10 +322,21 @@ Un circuit pornește pentru:
 | Motiv | Când |
 | --- | --- |
 | Preîncălzire | De la ora estimată (secțiunea 10) până la eveniment, până ajunge camera la țintă |
-| Eveniment | Cât timp rulează un eveniment într-o cameră de pe circuit: sub țintă − `hysteresis` pornește, peste țintă + `hysteresis` se oprește. O cameră fără senzor se încălzește tot evenimentul. |
-| Eco | Fără eveniment, camera e sub temperatura setată la Camere → Încălzire → **Eco** (până o depășește cu `hysteresis`) |
+| Eveniment | Cât timp rulează un eveniment într-o cameră de pe circuit: la țintă − `hysteresis_minus` pornește, la țintă + `hysteresis_plus` se oprește. O cameră fără senzor se încălzește tot evenimentul. |
+| Eco | Fără eveniment, camera ajunge la temperatura setată la Camere → **Eco** − `hysteresis_minus` (se oprește la Eco + `hysteresis_plus`) |
 
 Altfel se oprește, și comută cel mult o dată la `min_switch_minutes` (implicit 10).
+
+**Histerezisul are două părți** (Setări → Add-on-uri → Room Climate Portal → Configurare), aplicate la
+evenimente, preîncălzire, încălzire manuală și Eco:
+
+- `hysteresis_minus` (implicit 0,3): pornește când camera ajunge la țintă − această valoare.
+- `hysteresis_plus` (implicit 0,3): se oprește când camera ajunge la țintă + această valoare. **Pune o valoare
+  negativă** pentru camerele cu inerție mare, care se mai încălzesc după ce centrala se oprește: cu
+  `hysteresis_minus: 1` și `hysteresis_plus: -0.5`, pentru 22 °C circuitul pornește la 21 °C și se oprește la
+  21,5 °C, iar căldura rămasă în calorifere duce camera spre 22 °C fără să o depășească.
+- Punctul de oprire trebuie să fie peste cel de pornire (`hysteresis_plus` > −`hysteresis_minus`); altfel
+  add-on-ul îl ridică la 0,1 °C peste pornire. Valorile alese apar la Instalație → Setări comune.
 
 **Antiîngheț = doar alertă.** `frost_temp` (implicit 10 °C) nu pornește nicio centrală. O cameră încălzită
 care scade sub el apare cu roșu (Camere: „Sub antiîngheț”, Instalație: banda roșie de sus, temperatura

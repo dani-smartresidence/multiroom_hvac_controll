@@ -893,7 +893,7 @@ class Portal:
         o = self.options
         return {"boilers": boilers, "automations": automations, "heartbeat": HEARTBEAT_ENTITY,
                 "experiment_log": list(reversed(self.control.data.get("experiment_log", [])[-20:])),
-                "settings": {"frost_temp": o.frost_temp, "hysteresis": o.hysteresis, "min_switch_minutes": o.min_switch_minutes,
+                "settings": {"frost_temp": o.frost_temp, "hysteresis_minus": o.hysteresis_minus, "hysteresis_plus": o.hysteresis_plus, "min_switch_minutes": o.min_switch_minutes,
                              "coast_drop": o.coast_drop, "max_coast_minutes": o.max_coast_minutes,
                              "max_preheat_hours": o.max_preheat_hours, "setback_horizon_hours": o.setback_horizon_hours}}
 
