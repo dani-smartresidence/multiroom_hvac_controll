@@ -32,6 +32,31 @@ def test_room_need_during_event_hysteresis():
     assert need(None, running).reason == "event_no_sensor" and need(None, running).heat
 
 
+def test_room_need_stops_before_the_target_with_negative_plus():
+    # Start at 21 − 1.0 = 20.0, stop at 21 − 0.5 = 20.5: the room's inertia carries it the rest of the way.
+    link = RoomLink("sala", circuit="climate.sala_plen1", category="event")
+    running = [event(10, 12)]
+
+    def n(temp, is_open):
+        return room_need(link, temp, running, NOW, is_open=is_open, hysteresis=(1.0, -0.5))
+    assert not n(20.1, False).heat and n(20.0, False).heat
+    assert n(20.4, True).heat and not n(20.5, True).heat
+    assert decide(est=estimate(-10, 50), pre=20.6, is_open=True).open  # number: ±0.3 as before
+    d = decide_circuit("climate.sala_plen1", "sala_plen", [], estimate(-10, 50), TS, is_open=True,
+                       hysteresis=(1.0, -0.5), preheat_temp=20.6)
+    assert not d.open and d.reason == "preheat_warm"
+
+
+def test_options_keep_the_stop_point_above_the_start_point(tmp_path):
+    import json
+    from portal.config import Options
+    path = tmp_path / "options.json"
+    path.write_text(json.dumps({"hysteresis_minus": 0.3, "hysteresis_plus": -0.5}))
+    assert Options.load(path).hysteresis == (0.3, -0.2)
+    path.write_text(json.dumps({"hysteresis_minus": 1.0, "hysteresis_plus": -0.5, "hysteresis": 0.4}))  # old option ignored
+    assert Options.load(path).hysteresis == (1.0, -0.5)
+
+
 def test_room_need_target_comes_from_event_or_comfort():
     assert need(20.0, [event(10, 12)], comfort=19.0).heat is False  # comfort 19 wins over the default target
     assert need(20.0, [event(10, 12, target=22.0, target_set=True)], comfort=19.0).heat  # the event's own target wins

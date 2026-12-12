@@ -80,9 +80,12 @@ configuration:
   frost_temp:
     name: Antiîngheț – alertă (°C)
     description: O cameră încălzită sub această temperatură apare cu roșu în administrare și primești o notificare. Nu pornește centrala; temperatura ținută între evenimente se setează pe cameră, la Eco.
-  hysteresis:
-    name: Histerezis (°C)
-    description: În timpul evenimentului, circuitul pornește sub țintă minus această valoare și se oprește peste țintă plus această valoare.
+  hysteresis_minus:
+    name: Histerezis − pornire (°C)
+    description: Circuitul pornește când camera ajunge la țintă minus această valoare (ex. 0,3 → la 21,7 °C pentru 22 °C).
+  hysteresis_plus:
+    name: Histerezis + oprire (°C)
+    description: Circuitul se oprește când camera ajunge la țintă plus această valoare. Pune o valoare negativă ca să se oprească înainte de țintă, pentru camerele care se mai încălzesc după oprire (ex. −0,5 → se oprește la 21,5 °C pentru 22 °C). Trebuie să fie mai mare decât minus histerezisul de pornire.
   min_switch_minutes:
     name: Minute între comutări
     description: Cel mai scurt timp între două comutări ale aceluiași circuit.

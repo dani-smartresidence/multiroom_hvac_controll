@@ -2,9 +2,12 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 from dataclasses import dataclass, field, fields
 from pathlib import Path
+
+_LOGGER = logging.getLogger(__name__)
 
 
 def normalize_base(value: str | None) -> str:
@@ -46,7 +49,8 @@ class Options:
     manual_end: str = "eco"  # eco | room_settings
     restore_after_events: bool = True
     frost_temp: float = 10.0
-    hysteresis: float = 0.3
+    hysteresis_minus: float = 0.3  # heating starts when the room is at or below target − this
+    hysteresis_plus: float = 0.3   # and stops at target + this; negative: stops before the target (rooms that overshoot)
     min_switch_minutes: int = 10
     coast_drop: float = 0.5
     max_coast_minutes: int = 45
@@ -67,7 +71,17 @@ class Options:
         opts.base_path = normalize_base(opts.base_path)
         if opts.default_language not in ("ro", "en"):
             opts.default_language = "ro"
+        if opts.hysteresis_plus <= -opts.hysteresis_minus:
+            # The stop point must be above the start point, or the circuit would switch every minute.
+            _LOGGER.warning("hysteresis_plus %.1f is not above -hysteresis_minus; using %.1f",
+                            opts.hysteresis_plus, round(0.1 - opts.hysteresis_minus, 1))
+            opts.hysteresis_plus = round(0.1 - opts.hysteresis_minus, 1)
         return opts
+
+    @property
+    def hysteresis(self) -> tuple[float, float]:
+        """(minus, plus) for controller.wants_heat."""
+        return (self.hysteresis_minus, self.hysteresis_plus)
 
 
 @dataclass

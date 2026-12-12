@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.31.0
+- **Histerezis separat pentru pornire și oprire**: opțiunea `hysteresis` a devenit `hysteresis_minus` (pornește
+  la țintă − valoare) și `hysteresis_plus` (se oprește la țintă + valoare). `hysteresis_plus` poate fi negativ,
+  ca încălzirea să se oprească înainte de țintă în camerele cu inerție mare, care altfel depășesc ținta. Se
+  aplică la evenimente, preîncălzire, încălzire manuală și Eco. Implicit ±0,3 °C, ca înainte; dacă ai schimbat
+  `hysteresis`, setează din nou cele două valori.
+- Eco pornește acum la Eco − `hysteresis_minus` (înainte: imediat sub Eco), la fel ca evenimentele.
+
 ## 0.30.0
 - **Centrală blocată pentru mentenanță**: al treilea mod la Instalație → Centrale, lângă Simulare și Activ.
   Pe **Blocat**, toate circuitele centralei rămân oprite și robinetele închise, orice ar cere camerele. Dacă

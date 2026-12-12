@@ -397,7 +397,9 @@
     }
     Live.list($("#settings-grid"), [
       card("Antiîngheț (doar alertă)", num(s.frost_temp) + " °C", "O cameră sub această temperatură apare cu roșu și primești o notificare. Nu pornește centrala: temperatura ținută între evenimente se setează pe fiecare cameră, la Eco."),
-      card("Histerezis", "±" + num(s.hysteresis) + " °C", "În timpul evenimentului circuitul pornește sub țintă − " + num(s.hysteresis) + " și se oprește peste țintă + " + num(s.hysteresis) + "."),
+      card("Histerezis", "−" + num(s.hysteresis_minus) + " / " + (s.hysteresis_plus < 0 ? "−" : "+") + num(Math.abs(s.hysteresis_plus)) + " °C",
+        "Pentru o țintă de 22 °C, circuitul pornește la " + num(22 - s.hysteresis_minus) + " °C și se oprește la " + num(22 + s.hysteresis_plus) + " °C" +
+        (s.hysteresis_plus < 0 ? ", înainte de țintă, ca inerția camerei să o ducă până la țintă." : ".") + " Se aplică evenimentelor, preîncălzirii, încălzirii manuale și Eco."),
       card("Minute între comutări", s.min_switch_minutes + " min", "Cel mai scurt timp între două comutări ale aceluiași circuit."),
       card("Oprire anticipată", num(s.coast_drop) + " °C · " + s.max_coast_minutes + " min", "Încălzirea se oprește înainte de finalul evenimentului cât timp camera pierde cel mult atât până la final."),
       card("Cea mai lungă preîncălzire", num(s.max_preheat_hours) + " h", "Înaintea unui eveniment, camera nu coboară sub temperatura din care preîncălzirea ar dura mai mult de atât."),
