@@ -582,6 +582,13 @@ svg.chart{width:100%;max-width:760px;height:auto;display:block}
 .apt{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px}
 .apt-head{display:flex;justify-content:space-between;gap:12px;align-items:flex-start}
 .apt-head h3{font-size:18px;margin:0}
+.apt-sum{list-style:none;cursor:pointer;position:relative;padding-right:26px}
+.apt-sum::-webkit-details-marker{display:none}
+.apt-sum::after{content:"";position:absolute;right:4px;top:8px;width:9px;height:9px;border-right:2px solid var(--muted);border-bottom:2px solid var(--muted);transform:rotate(45deg);transition:transform .15s}
+details.apt[open] > .apt-sum::after{transform:rotate(-135deg);top:12px}
+details.apt:not([open]) .apt-state{margin-bottom:0}
+.apt-head .apt-state{margin:4px 0 0;font-size:13px}
+.apt-ids{margin:10px 0 8px}
 .apt-access{font-size:12px;font-weight:700;padding:3px 10px;border-radius:999px;background:var(--idle-bg);color:var(--idle);flex:none}
 .apt-access.acc-view{background:var(--pre-bg);color:var(--pre)}
 .apt-access.acc-off{background:var(--issue-bg);color:var(--issue)}
