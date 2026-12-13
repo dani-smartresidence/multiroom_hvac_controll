@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.32.2
+- **Repară pornirea add-on-ului**: în 0.32.1 lipsea pagina apartamentelor (dosarul `static/apartment`), iar
+  add-on-ul se oprea imediat la pornire cu `FileNotFoundError`.
+
 ## 0.32.1
 - **Apartamente: carduri pliabile.** Pliat, fiecare apartament arată numele, accesul și o linie de stare
   (temperatura, ținta, modul, dacă încălzește); se deschide cu o atingere. **Extinde / Restrânge toate** în bara
