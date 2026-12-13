@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="__DEFAULT_LANG__" data-default-lang="__DEFAULT_LANG__" data-base="__BASE__">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#F4F2EE" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#121316" media="(prefers-color-scheme: dark)">
+<title>Termostat apartament</title>
+<link rel="stylesheet" href="__BASE__/static/style.css?v=__V__">
+<link rel="stylesheet" href="__BASE__/static/ap/apartment.css?v=__V__">
+<script src="__BASE__/static/ap/app.js?v=__V__" defer></script>
+</head>
+<body>
+<main id="app">
+  <div id="banner" class="banner" hidden></div>
+
+  <section id="view-loading" class="view center-msg">
+    <div class="spinner" aria-hidden="true"></div>
+    <p data-i18n="loading"></p>
+  </section>
+
+  <section id="view-control" class="view content" hidden>
+    <header class="hdr">
+      <div>
+        <div class="eyebrow" data-i18n="apartment"></div>
+        <h1 id="apt-name"></h1>
+      </div>
+      <div class="right">
+        <div class="live" id="live"><i></i><span data-i18n="live"></span></div>
+        <button class="lang" type="button" data-lang-btn aria-label="Language"><b data-lang="ro">RO</b> · <b data-lang="en">EN</b></button>
+      </div>
+    </header>
+
+    <div class="card guard" id="guard" hidden><b data-i18n="guard_title"></b><span id="guard-msg"></span></div>
+    <div class="viewonly" id="viewonly" hidden><span data-i18n="view_only"></span></div>
+
+    <div class="card dial-card" id="dial-card">
+      <div class="dial">
+        <svg viewBox="0 0 250 212" aria-hidden="true">
+          <path d="M 40 180 A 100 100 0 1 1 210 180" class="dial-track"/>
+          <path id="dial-arc" d="" class="dial-arc"/>
+          <circle id="dial-knob" cx="0" cy="0" r="6" class="dial-knob"/>
+          <text x="34" y="205" class="dial-lim" id="dial-min"></text>
+          <text x="216" y="205" class="dial-lim" id="dial-max" text-anchor="end"></text>
+        </svg>
+        <div class="center">
+          <div class="lbl" data-i18n="target"></div>
+          <div class="big"><span id="target"></span><sup>°C</sup></div>
+          <div class="cur"><span data-i18n="now"></span> <b id="current"></b></div>
+        </div>
+      </div>
+      <div class="ctrl">
+        <button class="btn" id="minus" type="button" aria-label="−">−</button>
+        <div class="state" id="action"></div>
+        <button class="btn plus" id="plus" type="button" aria-label="+">+</button>
+      </div>
+      <div class="amodes" id="modes" role="group" aria-label="Mod">
+        <button type="button" data-mode="program"><span data-i18n="m_program"></span><small id="m-program-sub"></small></button>
+        <button type="button" data-mode="comfort"><span data-i18n="m_comfort"></span><small id="m-comfort-sub"></small></button>
+        <button type="button" data-mode="away"><span data-i18n="m_away"></span><small id="m-away-sub"></small></button>
+        <button type="button" data-mode="off"><span data-i18n="m_off"></span><small id="m-off-sub"></small></button>
+      </div>
+      <form class="away-form" id="away-form" hidden autocomplete="off">
+        <label><span data-i18n="away_temp"></span>
+          <span class="stepper"><button type="button" data-step="away:-1">−</button><b id="away-temp"></b><button type="button" data-step="away:1">+</button></span></label>
+        <label><span data-i18n="away_until"></span><input type="datetime-local" id="away-until"></label>
+        <p class="hint" data-i18n="away_hint"></p>
+        <div class="hbtns"><button type="button" id="away-cancel" data-i18n="cancel"></button><button type="submit" class="pri" data-i18n="away_start"></button></div>
+      </form>
+      <p class="foot" id="mode-foot"></p>
+    </div>
+
+    <div class="card gas" id="gas" hidden>
+      <h2 data-i18n="gas"></h2>
+      <div class="chips"><div class="chip"><div class="k" data-i18n="today"></div><div class="v" id="gas-today"></div></div>
+        <div class="chip"><div class="k" data-i18n="this_month"></div><div class="v" id="gas-month"></div></div></div>
+    </div>
+
+    <div class="sec" id="prog-sec"><h2 data-i18n="program"></h2><span class="muted" id="prog-at"></span></div>
+    <div class="card prog" id="prog">
+      <div class="days" id="days" role="tablist"></div>
+      <div class="periods" id="periods"></div>
+      <div class="hbtns copy">
+        <button type="button" data-copy="week" data-i18n="copy_week"></button>
+        <button type="button" data-copy="weekend" data-i18n="copy_weekend"></button>
+        <button type="button" data-copy="all" data-i18n="copy_all"></button>
+      </div>
+      <div class="prog-err" id="prog-err" role="alert"></div>
+      <div class="hbtns"><button type="button" id="prog-reset" data-i18n="undo_changes"></button><button type="button" class="pri" id="prog-save" data-i18n="save_program"></button></div>
+    </div>
+
+    <div class="sec" id="set-sec"><h2 data-i18n="settings"></h2></div>
+    <div class="card settings" id="settings">
+      <div class="srow"><div><b data-i18n="comfort_temp"></b><small data-i18n="comfort_help"></small></div>
+        <span class="stepper"><button type="button" data-step="comfort:-1">−</button><b id="comfort-temp"></b><button type="button" data-step="comfort:1">+</button></span></div>
+      <div class="srow"><div><b data-i18n="child_lock"></b><small data-i18n="child_lock_help"></small></div>
+        <button type="button" class="toggle" id="lock" role="switch" aria-checked="false"><i></i></button></div>
+      <div class="srow"><div><b data-i18n="frost"></b><small id="frost-msg"></small></div></div>
+    </div>
+  </section>
+
+  <section id="view-pin" class="view content pin-view" hidden>
+    <header class="hdr">
+      <div><div class="eyebrow" data-i18n="apartment"></div><h1 id="pin-name"></h1></div>
+      <div class="right"><button class="lang" type="button" data-lang-btn aria-label="Language"><b data-lang="ro">RO</b> · <b data-lang="en">EN</b></button></div>
+    </header>
+    <form class="card pin-card" id="pin-form" autocomplete="off">
+      <div class="pin-ic"><svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke-width="1.8" aria-hidden="true"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg></div>
+      <h2 data-i18n="pin_title"></h2>
+      <p class="pin-help" data-i18n="pin_body"></p>
+      <input id="pin-input" class="pin-input" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="8" minlength="4" autocomplete="one-time-code" aria-label="PIN" required>
+      <div class="pin-err" id="pin-err" role="alert"></div>
+      <button class="pin-btn" type="submit" data-i18n="pin_submit"></button>
+    </form>
+  </section>
+
+  <section id="view-message" class="view center-msg" hidden>
+    <div class="ic"><svg width="38" height="38" viewBox="0 0 24 24" fill="none" stroke-width="1.8" aria-hidden="true"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg></div>
+    <h1 id="msg-title"></h1>
+    <p id="msg-body"></p>
+    <div class="box" id="msg-box" hidden><span id="help-text"></span></div>
+  </section>
+
+  <div id="toast" class="toast" hidden><span id="toast-text"></span></div>
+</main>
+</body>
+</html>

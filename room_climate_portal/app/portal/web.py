@@ -13,6 +13,7 @@ from pathlib import Path
 import segno
 from aiohttp import web
 
+from .apartments import ApartmentError
 from .audit import ACTOR
 from .core import Portal, RateLimited
 from .holds import HoldError
@@ -334,7 +335,117 @@ def build_guest_app(portal: Portal) -> web.Application:
             return _json({"error": "ha_error", "message": err.message}, 502)
         return _json({"ok": True, "room": snap})
 
+    # ------------------------------------------------------------ apartments (residents)
+    apt_html = (STATIC / "apartment" / "index.html").read_text(encoding="utf-8")
+
+    def apt_page() -> web.Response:
+        body = (apt_html.replace("__DEFAULT_LANG__", portal.options.default_language)
+                .replace("__BASE__", base).replace("__V__", ASSET_V))
+        return web.Response(text=body, content_type="text/html", headers={"Cache-Control": "no-store"})
+
+    def apt_cookie(apt_id: str) -> str:
+        return "rcpa_" + portal.apt_tokens.sign("cookie:" + apt_id)[:12]
+
+    def apt_resolve(request: web.Request) -> str:
+        if not portal.ready:
+            raise error(web.HTTPServiceUnavailable, {"error": "starting"}, headers={"Retry-After": "5"})
+        apt_id = portal.apt_for_token(request.match_info["token"])
+        if apt_id is None:
+            raise error(web.HTTPNotFound, {"error": "invalid_code", "help_text": portal.options.help_text})
+        if (portal.apartments.get(apt_id) or {}).get("access") == "off":
+            raise error(web.HTTPForbidden, {"error": "suspended", "name": portal.apartments.get(apt_id)["name"],
+                                            "default_language": portal.options.default_language})
+        return apt_id
+
+    def apt_authorize(request: web.Request) -> str:
+        apt_id = apt_resolve(request)
+        if not portal.apt_pins.session_valid(apt_id, request.cookies.get(apt_cookie(apt_id))):
+            raise error(web.HTTPUnauthorized, {"error": "pin_required", "name": portal.apartments.get(apt_id)["name"],
+                                               "default_language": portal.options.default_language,
+                                               "help_text": portal.options.help_text})
+        return apt_id
+
+    @routes.get(base + "/ap/{token:" + TOKEN_RE + "}")
+    async def apartment_page(_request):
+        return apt_page()
+
+    apt_api = base + "/ap/api/{token:" + TOKEN_RE + "}"
+
+    @routes.get(apt_api)
+    async def apartment_state(request):
+        return _json(portal.apt_snapshot(apt_authorize(request)))
+
+    @routes.post(apt_api + "/pin")
+    async def apartment_pin(request):
+        apt_id = apt_resolve(request)
+        data = await _body(request)
+        client = portal.apt_tokens.client_id(client_ip(request, portal))
+        try:
+            ok, left = portal.apt_pins.verify(apt_id, str(data.get("pin", "")), client)
+        except PinLocked as err:
+            portal.audit.write(room="ap:" + apt_id, action="pin_locked", client=client)
+            return _json({"error": "locked", "retry_after": err.retry_after}, 429)
+        if not ok:
+            portal.audit.write(room="ap:" + apt_id, action="pin_wrong", client=client)
+            return _json({"error": "wrong_pin", "attempts_left": left}, 403)
+        resp = _json({"ok": True})
+        if portal.apt_pins.enabled(apt_id):
+            resp.set_cookie(apt_cookie(apt_id), portal.apt_pins.make_session(apt_id), max_age=portal.apt_pins.remember_s,
+                            path=cookie_path, httponly=True, samesite="Strict", secure=is_https(request))
+        return resp
+
+    @routes.get(apt_api + "/stream")
+    async def apartment_stream(request):
+        apt_id = apt_authorize(request)
+        resp = web.StreamResponse(headers={"Content-Type": "text/event-stream", "Cache-Control": "no-store",
+                                           "X-Accel-Buffering": "no"})
+        await resp.prepare(request)
+        key = "ap:" + apt_id
+        q = portal.watch(key)
+        try:
+            await resp.write(_sse({"type": "apartment", "apartment": portal.apt_snapshot(apt_id)}))
+            while True:
+                try:
+                    msg = await asyncio.wait_for(q.get(), timeout=25)
+                except asyncio.TimeoutError:
+                    await resp.write(b": keepalive\n\n")
+                    continue
+                if msg.get("type") == "connection":
+                    msg = {"type": "apartment", "apartment": portal.apt_snapshot(apt_id)}
+                if msg.get("type") == "room":
+                    continue
+                await resp.write(_sse(msg))
+                if msg.get("type") in ("revoked", "reauth", "reload"):
+                    break
+        except (ConnectionResetError, asyncio.CancelledError):
+            pass
+        finally:
+            portal.unwatch(key, q)
+        return resp
+
+    @routes.post(apt_api + "/action")
+    async def apartment_action(request):
+        apt_id = apt_authorize(request)
+        if (portal.apartments.get(apt_id) or {}).get("access") == "view":
+            return _json({"error": "view_only"}, 403)
+        data = await _body(request)
+        client = portal.apt_tokens.client_id(client_ip(request, portal))
+        ACTOR.set({"by": "resident"})
+        try:
+            snap = await portal.apt_action(apt_id, data, client)
+        except ApartmentError as err:
+            return _json({"error": "invalid", "message": str(err)}, 400)
+        except PermissionError:
+            return _json({"error": "view_only"}, 403)
+        except RateLimited as err:
+            return _json({"error": "rate_limited", "scope": str(err)}, 429)
+        except HAError as err:
+            _LOGGER.warning("apartment %s: %s", apt_id, err)
+            return _json({"error": "ha_error", "message": err.message}, 502)
+        return _json({"ok": True, "apartment": snap})
+
     app.add_routes(routes)
+    app.router.add_static(base + "/static/ap/", STATIC / "apartment", show_index=False)
     app.router.add_static(base + "/static/", STATIC / "guest", show_index=False)
     return app
 
@@ -820,6 +931,104 @@ def build_admin_app(portal: Portal) -> web.Application:
         except ValueError:
             return _json({"error": "from/to trebuie să fie secunde epoch"}, 400)
         return _json(await asyncio.to_thread(portal.datalog.series, key, start, end))
+
+    # ------------------------------------------------------------ apartments (admin)
+    def get_apt(request) -> str:
+        apt_id = request.match_info["apt_id"]
+        if portal.apartments.get(apt_id) is None:
+            raise web.HTTPNotFound()
+        return apt_id
+
+    def entity_choices(domain: str, unit: bool = False) -> list[dict]:
+        out = []
+        for eid, st in portal.states.items():
+            if eid.startswith(domain + "."):
+                attrs = st.get("attributes") or {}
+                if unit and not attrs.get("unit_of_measurement"):
+                    continue
+                out.append({"entity_id": eid, "name": attrs.get("friendly_name") or eid,
+                            "unit": attrs.get("unit_of_measurement") or ""})
+        return sorted(out, key=lambda x: x["name"].lower())
+
+    @routes.get("/api/apartments")
+    async def apartments(_request):
+        return _json({"apartments": portal.apt_list(), "climates": entity_choices("climate"),
+                      "sensors": entity_choices("sensor", unit=True)})
+
+    @routes.post("/api/apartments")
+    async def apartment_add(request):
+        data = await admin_body(request)
+        try:
+            apt_id = await portal.apt_create(str(data.get("name", "")), str(data.get("climate", "")), str(data.get("tuya_id") or ""))
+        except ApartmentError as err:
+            return _json({"error": str(err)}, 400)
+        return _json(portal.apt_snapshot(apt_id, admin=True))
+
+    @routes.post("/api/apartments/{apt_id}/settings")
+    async def apartment_settings(request):
+        apt_id = get_apt(request)
+        data = await admin_body(request)
+        try:
+            return _json(await portal.apt_settings(apt_id, data))
+        except ApartmentError as err:
+            return _json({"error": str(err)}, 400)
+        except HAError as err:
+            return _json({"error": f"Home Assistant: {err.message}"}, 502)
+
+    @routes.post("/api/apartments/{apt_id}/action")
+    async def apartment_admin_action(request):
+        apt_id = get_apt(request)
+        data = await admin_body(request)
+        try:
+            return _json(await portal.apt_action(apt_id, data, "admin", admin=True))
+        except ApartmentError as err:
+            return _json({"error": str(err)}, 400)
+        except HAError as err:
+            return _json({"error": f"Home Assistant: {err.message}"}, 502)
+
+    @routes.post("/api/apartments/{apt_id}/pin")
+    async def apartment_set_pin(request):
+        apt_id = get_apt(request)
+        data = await admin_body(request)
+        pin = data.get("pin")
+        pin = None if pin in (None, "") else str(pin)
+        if pin is not None and not PIN_RE.match(pin):
+            return _json({"error": "PIN-ul trebuie să aibă între 4 și 8 cifre."}, 400)
+        portal.apt_set_pin(apt_id, pin)
+        return _json(portal.apt_snapshot(apt_id, admin=True))
+
+    @routes.post("/api/apartments/{apt_id}/code")
+    async def apartment_code(request):
+        apt_id = get_apt(request)
+        data = await admin_body(request)
+        try:
+            portal.apt_rotate(apt_id, code=(data.get("code") or None), readable=bool(data.get("readable")))
+        except CodeError as err:
+            return _json({"error": str(err)}, 400)
+        return _json(portal.apt_snapshot(apt_id, admin=True))
+
+    @routes.post("/api/apartments/{apt_id}/delete")
+    async def apartment_delete(request):
+        portal.apt_delete(get_apt(request))
+        return _json({"ok": True})
+
+    @routes.get("/qr/ap/{apt_id}.svg")
+    async def apartment_qr(request):
+        return web.Response(text=qr_svg(portal.apt_url(get_apt(request))), content_type="image/svg+xml")
+
+    @routes.get("/print-ap")
+    async def apartment_print(request):
+        wanted = [a for a in (request.query.get("ids") or "").split(",") if portal.apartments.get(a)]
+        cards = []
+        for apt_id in wanted or portal.apartments.ids():
+            cards.append(
+                f"""<div class="card"><div class="qr">{qr_svg(portal.apt_url(apt_id), 8)}</div>
+<div class="name">{html.escape(portal.apartments.get(apt_id)["name"])}</div>
+<div class="sub">Termostatul apartamentului</div>
+<div class="hint">Scanează codul ca să reglezi încălzirea.</div></div>"""
+            )
+        page = (STATIC / "admin" / "print.html").read_text(encoding="utf-8").replace("__CARDS__", "\n".join(cards))
+        return web.Response(text=page, content_type="text/html")
 
     @routes.get("/qr/{room_id}.svg")
     async def qr(request):

@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.32.0
+- **Apartamente**: tab nou în administrare pentru termostatele locatarilor (Local Tuya), separat de încălzirea
+  clădirii. Fiecare apartament are codul, QR-ul și PIN-ul lui (implicit 1998).
+- **Pagina locatarilor**: țintă cu − / +, modurile Program, Confort, Plecat (opțional până la o dată) și Oprit,
+  programul săptămânal (7 zile × 4 perioade, scris direct pe termostat), blocarea tastelor și consumul de gaz.
+- **Din administrare**: aceleași comenzi, acces Activ / Doar vizualizare / Suspendat, cod nou sau personalizat,
+  schimbarea PIN-ului, pragul de îngheț (scris pe termostat; add-on-ul pornește încălzirea sub el și te anunță) și
+  senzorii de gaz, arătați locatarilor doar dacă îi activezi.
+
 ## 0.31.0
 - **Histerezis separat pentru pornire și oprire**: opțiunea `hysteresis` a devenit `hysteresis_minus` (pornește
   la țintă − valoare) și `hysteresis_plus` (se oprește la țintă + valoare). `hysteresis_plus` poate fi negativ,

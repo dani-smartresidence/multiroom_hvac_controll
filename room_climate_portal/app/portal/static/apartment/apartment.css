@@ -1,0 +1,40 @@
+/* Apartment page: on top of the room page's style.css (same tokens and dial). */
+.amodes{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-top:16px}
+.amodes button{display:flex;flex-direction:column;align-items:center;gap:2px;padding:10px 4px;border-radius:12px;border:1px solid var(--line);background:var(--soft);font-size:13px;font-weight:600}
+.amodes button small{font-size:11px;font-weight:500;color:var(--muted);min-height:13px}
+.amodes button.on{background:var(--ink);border-color:var(--ink);color:var(--bg)}
+.amodes button.on small{color:inherit;opacity:.75}
+.amodes button[data-mode="comfort"].on{background:var(--heat);border-color:var(--heat);color:#fff}
+.amodes button[data-mode="away"].on{background:var(--ok);border-color:var(--ok);color:#fff}
+.amodes button:disabled{opacity:.45;cursor:default}
+.away-form{margin-top:12px;padding:12px;border-radius:14px;background:var(--soft);border:1px solid var(--line);display:grid;gap:10px}
+.away-form label{display:flex;justify-content:space-between;align-items:center;gap:10px;font-size:14px;font-weight:600}
+.away-form input{font:inherit;font-size:15px;padding:8px 10px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:inherit;min-width:0}
+.away-form .hint{font-size:12px;color:var(--muted)}
+.stepper{display:inline-flex;align-items:center;gap:8px;flex:none}
+.stepper button{width:34px;height:34px;border-radius:50%;border:1px solid var(--line);background:var(--card);font-size:18px;line-height:1}
+.stepper button:disabled{opacity:.4}
+.stepper b{min-width:50px;text-align:center;font-variant-numeric:tabular-nums}
+.gas h2{font-size:15px;font-weight:700}
+.guard{background:var(--warn-bg);color:var(--warn-ink);border-color:transparent;font-size:14px}
+.viewonly{margin:0 0 12px;padding:12px 14px;border-radius:14px;background:var(--track);color:var(--muted);font-size:13.5px;font-weight:500}
+.muted{font-size:12px;color:var(--muted)}
+.days{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;margin-bottom:10px}
+.days button{padding:8px 0;border-radius:10px;font-size:13px;font-weight:600;color:var(--muted);background:var(--soft);border:1px solid var(--line)}
+.days button.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.prow{display:flex;align-items:center;gap:10px;padding:8px 0;border-top:1px solid var(--line)}
+.prow:first-child{border-top:0}
+.prow .pn{flex:1;font-size:13px;color:var(--muted);font-weight:600;white-space:nowrap}
+.prow input{font:inherit;font-size:15px;padding:7px 8px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:inherit}
+.prog .hbtns.copy button{font-size:12.5px;padding:9px 4px}
+.prog-err{min-height:16px;margin-top:8px;font-size:13px;font-weight:600;color:var(--heat-ink)}
+.hbtns button:disabled{opacity:.45;cursor:default}
+.srow{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:12px 0;border-top:1px solid var(--line)}
+.srow:first-child{border-top:0}
+.srow small{display:block;font-size:12px;color:var(--muted);margin-top:2px;font-weight:400}
+.toggle{width:50px;height:30px;border-radius:999px;background:var(--track);position:relative;flex:none;transition:background .2s}
+.toggle i{position:absolute;top:3px;left:3px;width:24px;height:24px;border-radius:50%;background:var(--card);box-shadow:0 1px 2px rgba(0,0,0,.25);transition:left .2s}
+.toggle[aria-checked="true"]{background:var(--ok)}
+.toggle[aria-checked="true"] i{left:23px}
+.toggle:disabled{opacity:.45}
+@media (max-width:360px){.amodes{grid-template-columns:repeat(2,1fr)}}

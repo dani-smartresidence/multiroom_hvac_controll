@@ -256,7 +256,7 @@ label.pline{cursor:pointer}
   .menu-pop{left:0;right:auto;width:calc(100vw - 32px)}
   .menu-pop button{padding:14px 12px;font-size:15px}
   /* the sections become a bar at the bottom of the screen */
-  .views{position:fixed;left:0;right:0;bottom:0;z-index:30;margin:0;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:0;padding:6px 4px calc(6px + env(safe-area-inset-bottom));background:var(--card);border-top:1px solid var(--line);bottom:var(--hidden-h,0px)}
+  .views{position:fixed;left:0;right:0;bottom:0;z-index:30;margin:0;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:0;padding:6px 4px calc(6px + env(safe-area-inset-bottom));background:var(--card);border-top:1px solid var(--line);bottom:var(--hidden-h,0px)}
   .views a{flex-direction:column;gap:3px;border:0;border-radius:10px;background:none;padding:6px 2px;font-size:11px;font-weight:600;color:var(--muted);min-height:48px;justify-content:center}
   .views a.on{background:none;color:var(--accent)}
   .views svg{width:22px;height:22px}
@@ -572,3 +572,34 @@ svg.chart{width:100%;max-width:760px;height:auto;display:block}
 .p-maint b{display:block;color:var(--issue)}
 .p-maint small{display:block;color:var(--muted);margin-top:2px}
 @media (min-width:901px){.p-maint{margin:0 0 12px;grid-column:1/-1}}
+
+/* Apartamente: the residents' thermostats */
+#view-apartments .btns{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.apt-form{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;align-items:end;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:14px;margin-bottom:14px}
+.apt-form label,.apt-set label,.apt-box label.small{display:flex;flex-direction:column;gap:4px;font-weight:600;font-size:13px}
+.apt-form input,.apt-form select,.apt-set input,.apt-set select,.apt-box select{font:inherit;font-weight:400;padding:8px 10px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);min-width:0;max-width:100%}
+#apartments{display:grid;gap:14px}
+.apt{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px}
+.apt-head{display:flex;justify-content:space-between;gap:12px;align-items:flex-start}
+.apt-head h3{font-size:18px;margin:0}
+.apt-access{font-size:12px;font-weight:700;padding:3px 10px;border-radius:999px;background:var(--idle-bg);color:var(--idle);flex:none}
+.apt-access.acc-view{background:var(--pre-bg);color:var(--pre)}
+.apt-access.acc-off{background:var(--issue-bg);color:var(--issue)}
+.apt-state{margin:10px 0}
+.apt-ctl{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.apt-ctl > b{min-width:64px;text-align:center;font-size:16px}
+.apt-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px;margin-top:14px}
+.apt-box{background:var(--soft);border-radius:12px;padding:12px;display:grid;gap:8px;align-content:start}
+.apt-box h4{margin:0;font-size:12px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted)}
+.apt-box a{word-break:break-all}
+.apt-box .chk{display:flex;gap:6px;align-items:center;font-size:13px;font-weight:600}
+.apt-box select{width:100%}
+.apt-box .unit input{width:80px;font:inherit;padding:7px 9px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink)}
+.apt-more{margin-top:12px;border-top:1px solid var(--line);padding-top:10px}
+.apt-more summary{cursor:pointer;font-weight:600}
+.apt-set{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;margin:10px 0}
+.aprog{border-collapse:collapse;margin:10px 0;font-size:13px}
+.aprog th,.aprog td{padding:4px 6px;text-align:left;white-space:nowrap}
+.aprog input{font:inherit;padding:4px 6px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--ink)}
+.aprog input[type=number]{width:62px}
+button.danger{color:var(--issue)}

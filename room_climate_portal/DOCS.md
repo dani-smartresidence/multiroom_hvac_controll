@@ -413,6 +413,40 @@ temperatura camerei, temperatura de afară și perioadele în care circuitul a f
 automatizări: dacă semnalul de funcționare nu revine în 15 minute de la pornirea Home Assistant, ele sunt
 repornite.
 
+## 13. Apartamente (termostatele locatarilor)
+
+Tab-ul **Apartamente** din administrare e pentru cei care locuiesc în apartamente. E separat de încălzirea
+clădirii: apartamentele nu apar la Camere și nu sunt legate de centrale, circuite sau calendare.
+
+**Adaugă un apartament:** **Adaugă apartament**, apoi scrie numele și alege termostatul (entitatea `climate.*` din
+Local Tuya). ID-ul Tuya al termostatului se găsește singur din Local Tuya; dacă nu, completează-l la **Setări**.
+Fiecare apartament primește un cod și un QR al lui (`…/camera/ap/<cod>`) și **PIN-ul implicit 1998**.
+
+**Pagina locatarilor** (din codul QR):
+
+- temperatura din apartament și ținta, cu − / +;
+- **Program** (programul săptămânal rulează pe termostat), **Confort** (temperatura lor preferată),
+  **Plecat** (o temperatură mai mică, opțional până la o dată, după care revine singur la program) și **Oprit**;
+- **Program săptămânal**: 7 zile × 4 perioade (ora de început și temperatura), cu „Copiază la Lu–Vi / weekend /
+  toate”. **Salvează pe termostat** îl scrie direct pe termostat, deci merge și când Home Assistant e oprit;
+- **Blocare taste** pe termostat și consumul de gaz, dacă l-ai activat.
+
+**Din administrare**, pentru fiecare apartament:
+
+- aceleași comenzi ca locatarii, plus programul săptămânal într-un tabel;
+- **Acces locatari**: link, Copiază linkul, Printează QR, Cod nou sau personalizat, PIN (schimbă / scoate), și
+  **Activ / Doar vizualizare / Suspendat** (suspendat: pagina arată doar că accesul e suspendat);
+- **Protecție la îngheț** (implicit 7 °C): nicio temperatură și nicio perioadă din program nu pot fi sub ea; e
+  scrisă și pe termostat (temperatura minimă și antiîngheț). Dacă apartamentul scade sub prag, add-on-ul pornește
+  încălzirea la prag și te anunță; dacă locatarul îl oprise, îl oprește din nou când apartamentul are cu 2 °C mai mult;
+- **Consum de gaz**: alege senzorii (azi și luna aceasta) și bifează **Arată locatarilor** când vrei să-l vadă.
+  Până atunci rămâne ascuns.
+- **Jurnal**: cine a schimbat ce (locatar, admin sau automat).
+
+Programul, blocarea tastelor și pragul de îngheț se scriu cu serviciul `localtuya.set_dp` (Local Tuya by
+xZetsubou), pe termostatele PNI CT36 PRO (dp 37 program, dp 40 blocare, dp 26 minimul, dp 10 antiîngheț).
+Programul afișat e cel salvat ultima dată din add-on (la început, cel din fabrică al termostatului).
+
 ## Securitate
 
 - Fiecare cod e un token de 128 de biți care arată aleator (HMAC al unui secret din `/data`); numerele camerelor nu apar niciodată în URL.

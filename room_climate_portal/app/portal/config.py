@@ -118,6 +118,18 @@ class Paths:
         return self.data / "room_settings.json"
 
     @property
+    def apartments(self) -> Path:
+        return self.data / "apartments.json"
+
+    @property
+    def apartment_tokens(self) -> Path:
+        return self.data / "apartment_tokens.json"
+
+    @property
+    def apartment_pins(self) -> Path:
+        return self.data / "apartment_pins.json"
+
+    @property
     def pauses(self) -> Path:
         return self.data / "pauses.json"
 
