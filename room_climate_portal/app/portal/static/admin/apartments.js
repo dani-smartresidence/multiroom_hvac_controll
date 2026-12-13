@@ -98,10 +98,13 @@
   }
   function card(a) {
     var id = esc(a.id), open = OPEN[a.id] || {};
-    return '<article class="apt" data-apt="' + id + '">' +
-      '<div class="apt-head"><div><h3>' + esc(a.name) + '</h3><div class="muted small mono">' + esc(a.climate) + (a.tuya_id ? " · " + esc(a.tuya_id) : " · fără ID Tuya") + "</div></div>" +
-        '<span class="apt-access acc-' + esc(a.access) + '">' + esc(ACCESS.filter(function (x) { return x[0] === a.access; })[0][1]) + "</span></div>" +
-      '<p class="apt-state">' + stateLine(a) + "</p>" +
+    // Folded, a card shows its name, access and state on one line; a single apartment starts open.
+    var unfolded = open.card != null ? open.card : DATA.apartments.length === 1;
+    return '<details class="apt" data-apt="' + id + '" data-open="card"' + (unfolded ? " open" : "") + ">" +
+      '<summary class="apt-sum"><div class="apt-head"><div><h3>' + esc(a.name) + "</h3>" +
+        '<p class="apt-state">' + stateLine(a) + "</p></div>" +
+        '<span class="apt-access acc-' + esc(a.access) + '">' + esc(ACCESS.filter(function (x) { return x[0] === a.access; })[0][1]) + "</span></div></summary>" +
+      '<div class="muted small mono apt-ids">' + esc(a.climate) + (a.tuya_id ? " · " + esc(a.tuya_id) : " · fără ID Tuya") + "</div>" +
       '<div class="apt-ctl"><button type="button" class="small" data-temp="-1" aria-label="Mai rece">−</button><b>' + (a.hvac_mode === "off" ? "–" : num(a.target)) + ' °C</b>' +
         '<button type="button" class="small" data-temp="1" aria-label="Mai cald">+</button>' +
         '<span class="seg">' + ["program", "comfort", "away", "off"].map(function (m) {
@@ -137,7 +140,7 @@
         '<label class="small">ID Tuya (pentru program, blocare și îngheț)<input type="text" data-set="tuya_id" value="' + esc(a.tuya_id) + '"></label></div>' +
         '<div class="btns"><button type="button" class="small primary" data-save-set>Salvează</button><button type="button" class="small danger" data-delete>Șterge apartamentul</button></div></details>' +
       '<details class="apt-more"' + (open.log ? " open" : "") + ' data-open="log"><summary>Jurnal</summary><div data-log="' + id + '">' + logHtml(LOGS[a.id]) + "</div></details>" +
-      "</article>";
+      "</details>";
   }
   var ACT = { set_temperature: "Temperatură", apartment_mode: "Mod", apartment_program: "Program săptămânal salvat", apartment_child_lock: "Blocare taste",
     apartment_presets: "Temperaturi preferate", apartment_settings: "Setări", apartment_added: "Apartament adăugat", frost_guard: "Protecție îngheț pornită",
@@ -270,6 +273,12 @@
       }).catch(function (e) { flash(e.message); });
   });
   $("#apt-cancel").addEventListener("click", function () { $("#apt-form").hidden = true; });
+  $("#apt-fold").addEventListener("click", function () {
+    var cards = DATA ? DATA.apartments : [], anyClosed = document.querySelector("#apartments details.apt:not([open])");
+    cards.forEach(function (a) { OPEN[a.id] = OPEN[a.id] || {}; OPEN[a.id].card = !!anyClosed; });
+    render(true);
+    this.textContent = anyClosed ? "Restrânge toate" : "Extinde toate";
+  });
 
   window.addEventListener("hashchange", function () { if (visible()) load(); });
   if (visible()) load();
