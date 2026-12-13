@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.32.1
+- **Apartamente: carduri pliabile.** Pliat, fiecare apartament arată numele, accesul și o linie de stare
+  (temperatura, ținta, modul, dacă încălzește); se deschide cu o atingere. **Extinde / Restrânge toate** în bara
+  de sus. Ușor de parcurs pe telefon.
+
 ## 0.32.0
 - **Apartamente**: tab nou în administrare pentru termostatele locatarilor (Local Tuya), separat de încălzirea
   clădirii. Fiecare apartament are codul, QR-ul și PIN-ul lui (implicit 1998).
