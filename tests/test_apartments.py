@@ -174,3 +174,13 @@ async def test_apartment_needs_a_thermostat(env):
     assert r.status == 400
     r = await admin.post("/api/apartments", json={"name": "", "climate": "climate.x"})
     assert r.status == 400
+
+
+def test_no_onedrive_conflict_copies_in_the_addon():
+    # OneDrive renames a folder to "name 2" on a sync conflict; 0.32.1 shipped without static/apartment because of it.
+    import re
+    from pathlib import Path
+    app = Path(__file__).resolve().parents[1] / "room_climate_portal" / "app"
+    copies = [str(p.relative_to(app)) for p in app.rglob("*") if re.search(r" \d+(\.\w+)?$", p.name)]
+    assert copies == []
+    assert (app / "portal" / "static" / "apartment" / "index.html").exists()
