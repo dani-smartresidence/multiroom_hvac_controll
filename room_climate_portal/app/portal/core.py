@@ -8,6 +8,7 @@ from collections import defaultdict, deque
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
+from .apartment_portal import ApartmentsMixin
 from .audit import AuditLog, actor_fields
 from .config import Options, Paths
 from .controller import (
@@ -74,7 +75,7 @@ class RateLimited(Exception):
     pass
 
 
-class Portal:
+class Portal(ApartmentsMixin):
     def __init__(self, options: Options, paths: Paths, ha: HAClient):
         self.options = options
         self.paths = paths
@@ -127,6 +128,7 @@ class Portal:
         self._preheat: dict[str, dict] = {}  # circuit -> preheat plan, frozen when the circuit opened for it
         self._pending_switch: dict[str, tuple[str, int]] = {}  # circuit -> (preset sent, when)
         self._notified: dict[str, float] = {}
+        self._init_apartments(paths, options)
         ha.on_connect = self._on_connect
         ha.on_disconnect = self._on_disconnect
 
@@ -228,6 +230,7 @@ class Portal:
             self.states.pop(entity_id, None)
         else:
             self.states[entity_id] = new
+        self.apt_on_state(entity_id)
         for rid in self._entity_rooms.get(entity_id, ()):
             room = self.rooms.get(rid)
             if room is None:
@@ -1663,6 +1666,10 @@ class Portal:
                 await self.process_holds()
             except Exception:  # noqa: BLE001
                 _LOGGER.exception("Manual heating timer failed")
+            try:
+                await self.apartments_tick()
+            except Exception:  # noqa: BLE001
+                _LOGGER.exception("Apartments timer failed")
 
     async def process_holds(self) -> None:
         now = datetime.now(self.tz)

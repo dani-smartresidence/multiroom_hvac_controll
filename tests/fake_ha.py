@@ -26,6 +26,7 @@ class FakeHA:
         now = now or datetime.now(TZ)
         self.now = now
         self.service_calls: list[dict] = []
+        self.tuya_dps: list[tuple[str, int, object]] = []  # localtuya.set_dp calls: (device id, dp, value)
         self.notifications: list[dict] = []
         self.forecast_temp = -2.0
         self.published: dict[str, dict] = {}
@@ -183,6 +184,9 @@ class FakeHA:
             return await ok(self.entities)
         if typ == "config/device_registry/list":
             return await ok(self.devices)
+        if typ == "config/entity_registry/get":
+            entry = next((e for e in self.entities if e.get("entity_id") == msg["entity_id"]), None)
+            return await ok(entry) if entry else await err("not_found", "Entity not found")
         if typ == "call_service":
             self.service_calls.append(msg)
             dom, svc = msg["domain"], msg["service"]
@@ -229,6 +233,9 @@ class FakeHA:
                 hourly = [{"datetime": (base + timedelta(hours=h)).isoformat(), "temperature": self.forecast_temp}
                           for h in range(48)]
                 return await ok({"context": {}, "response": {target: {"forecast": hourly}}})
+            if dom == "localtuya" and svc == "set_dp":
+                self.tuya_dps.append((data["device_id"], int(data["dp"]), data["value"]))
+                return await ok({"context": {}})
             if dom in ("persistent_notification", "notify"):
                 self.notifications.append({"service": f"{dom}.{svc}", **data})
                 return await ok({"context": {}})
