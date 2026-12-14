@@ -364,8 +364,13 @@ Fiecare comutare făcută de add-on apare în tab-ul Modificări („Controler: 
 
 **Oprire anticipată.** După ce camera are un τ dintr-o rulare de răcire, încălzirea se oprește înainte
 de finalul evenimentului, cât timp camera pierde cel mult `coast_drop` °C (implicit 0,5) până la final,
-dar nu mai devreme de `max_coast_minutes` (45). O cameră care e deja cu 1 °C sub țintă se încălzește în
-continuare.
+dar nu mai devreme de `max_coast_minutes` (45). Oprirea vine cel mult în a doua jumătate a evenimentului și
+niciodată înainte să înceapă, și doar dacă sala a ajuns la țintă (țintă − `hysteresis_minus`); altfel se
+încălzește în continuare.
+
+**Calendare care se reîncarcă.** Un eveniment în desfășurare care dispare din calendar e considerat șters abia
+după 15 minute, ca un calendar care se reîncarcă și răspunde câteva minute fără evenimente să nu oprească
+termostatul. Dacă evenimentul reapare, termostatul primește din nou ținta lui.
 
 **Temperatura minimă de așteptare (setback dinamic).** Înaintea unui eveniment din următoarele
 `setback_horizon_hours` (8 h), fiecare cameră e ținută peste un minim: cea mai mică temperatură din

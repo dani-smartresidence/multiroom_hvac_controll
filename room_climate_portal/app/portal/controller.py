@@ -21,7 +21,8 @@ Once a minute each circuit is decided from its rooms:
 * paused: someone in the room (room page) or the admin stopped the heating of the running event: the room
   asks for nothing until the pause ends, unless it cools ``PAUSE_RESUME_DROP`` °C under the event's target;
 * coast: heating stops ``coast`` minutes before an event ends, the time the room needs to lose
-  ``coast_drop`` °C (model.coast_minutes), unless the room is already 1 °C under its target;
+  ``coast_drop`` °C (model.coast_minutes), at most the last half of the event and only once the room
+  has reached its target (target - ``hysteresis_minus``);
 * test: a scheduled experiment (A: heat until the room is ``rise`` °C warmer or ``max_hours`` pass,
   then B: closed for ``cool_hours``) overrides everything.
 
@@ -104,6 +105,14 @@ def wants_heat(temp: float, target: float, is_open: bool, hysteresis) -> bool:
     return temp < target + plus if is_open else temp <= target - minus
 
 
+def in_coast(ev: dict, now: datetime, coast_min: float) -> bool:
+    """The early stop: at most the last half of the event, never before it starts. A learned slow cooling
+    once gave P07 more than 130 min of coast for a 2 h event, so it stopped before the event began (14.12.2026)."""
+    start, end = datetime.fromisoformat(ev["start"]), datetime.fromisoformat(ev["end"])
+    window = min(timedelta(minutes=coast_min), (end - start) / 2)
+    return now >= start and now >= end - window
+
+
 def room_need(link: RoomLink, temp: float | None, events: list[dict], now: datetime, *, is_open: bool,
               hysteresis: float | tuple[float, float], coast_min: float = 0.0, floor: float | None = None,
               maintain: float | None = None, manual: float | None = None, paused: bool = False) -> RoomNeed:
@@ -132,7 +141,7 @@ def room_need(link: RoomLink, temp: float | None, events: list[dict], now: datet
     target = event_target(ev, link)
     if paused and (temp is None or temp > target - PAUSE_RESUME_DROP):
         return RoomNeed(link.room_id, False, "paused", temp, target)
-    if coast_min and now >= datetime.fromisoformat(ev["end"]) - timedelta(minutes=coast_min) and (temp is None or temp > target - 1.0):
+    if coast_min and in_coast(ev, now, coast_min) and (temp is None or temp >= target - band(hysteresis)[0]):
         return RoomNeed(link.room_id, False, "coast", temp, target, coast_min=coast_min)
     if temp is None:
         return RoomNeed(link.room_id, True, "event_no_sensor", None, target, coast_min=coast_min)

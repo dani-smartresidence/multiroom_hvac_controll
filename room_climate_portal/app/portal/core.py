@@ -35,6 +35,7 @@ PRUNE_INTERVAL_S = 86400
 MODEL_SESSIONS = 5000
 FORECAST_REFRESH_S = 1800
 SWITCH_CONFIRM_S = 300
+EVENT_GONE_MINUTES = 15  # a running event missing from its calendar this long counts as deleted
 HEAT_STOP_MINUTES = 20  # a room counts as stopped after this long without a reason to heat
 MAINTAIN_MIN, MAINTAIN_MAX = 5.0, 25.0
 REASON_RO = {"preheat": "preîncălzire", "event": "eveniment", "event_no_sensor": "eveniment fără senzor", "setback": "temperatura minimă",
@@ -109,7 +110,8 @@ class Portal(ApartmentsMixin):
         self.heat_causes = DefaultsStore(paths.heat_causes)  # {room: why it heats now, see _track_heat_causes}
         self._running_events: dict[tuple, dict] = {}  # (room, start, summary) -> event, while it heats
         self._blocked_closed: set[str] = set()  # circuits of blocked boilers seen closed (opening again = from outside)
-        self._event_targets: dict[tuple, float] = {}  # (room, start, summary) -> target set on the thermostat
+        self._event_targets: dict[tuple, float] = {}
+        self._missing_events: dict[tuple, datetime] = {}  # running events missing from their calendar, since when  # (room, start, summary) -> target set on the thermostat
         self.topology = Topology(paths.topology)
         self.datalog = DataLog(paths.heating_db)
         self.datalog.rename_circuits(RENAMED_CIRCUITS)
@@ -1744,9 +1746,17 @@ class Portal(ApartmentsMixin):
             latest = current.get(key, ev)
             ended = now >= datetime.fromisoformat(latest["end"])
             removed = key not in current and room_id_has_schedule(self.schedules, key[0])
+            if removed and not ended:
+                # A calendar that reloads answers with no events for a few minutes (P07, 14.12.2026 09:00-09:10):
+                # a running event counts as deleted only once it has been missing for EVENT_GONE_MINUTES.
+                first = self._missing_events.setdefault(key, now)
+                if now - first < timedelta(minutes=EVENT_GONE_MINUTES):
+                    continue
+            self._missing_events.pop(key, None)
             if not (ended or removed):
                 continue
             del self._running_events[key]
+            self._event_targets.pop(key, None)  # if it comes back, its target is set again
             room = self.rooms.get(key[0])
             if room is None or not room.climate:
                 continue

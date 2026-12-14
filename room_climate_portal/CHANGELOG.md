@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.32.3
+- **Oprirea anticipată nu mai taie încălzirea unui eveniment**: încălzirea se oprește înainte de final cel mult în
+  a doua jumătate a evenimentului, niciodată înainte să înceapă, și doar dacă sala a ajuns la țintă (țintă −
+  `hysteresis_minus`). Pe 14.12, P07 (eveniment 08:00–10:00, 19 °C) se oprise la 07:49 cu sala la 18,1 °C, pentru că
+  timpul de răcire învățat (peste 130 min) acoperea tot evenimentul.
+- **Un calendar care se reîncarcă nu mai „șterge” evenimentul în desfășurare**: un eveniment care lipsește din
+  calendar e considerat șters abia după 15 minute. Pe 14.12 la 09:00 calendarul P07 a fost gol 10 minute, iar
+  termostatul fusese oprit până la finalul evenimentului. Dacă evenimentul reapare, termostatul primește din nou ținta lui.
+
 ## 0.32.2
 - **Repară pornirea add-on-ului**: în 0.32.1 lipsea pagina apartamentelor (dosarul `static/apartment`), iar
   add-on-ul se oprea imediat la pornire cu `FileNotFoundError`.
