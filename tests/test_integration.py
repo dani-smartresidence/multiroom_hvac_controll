@@ -1168,3 +1168,40 @@ async def test_blocked_boiler_stays_off_and_rooms_show_maintenance(env):
     await admin.post("/api/control/boilers/sala_plen", json={"mode": "active"})
     assert (await (await guest.get(f"/camera/api/{tok}")).json())["maintenance"] is None
     assert portal.control.boiler("sala_plen")["message"] == "Revizie centrală până joi."  # kept for next time
+
+
+async def test_running_event_missing_for_a_moment_is_not_deleted(env):
+    # P07, 14.12.2026 09:00: the local calendar reloaded and answered with no events for 10 minutes;
+    # the add-on took the running event as deleted and switched the thermostat off for the rest of it.
+    fake, portal, _, admin = env
+    await admin.post("/api/plant/rooms/camera_204", json={"circuit": "climate.sala_plen1", "temperature": "sensor.camera_101_temperature"})
+    await admin.post("/api/control/boilers/sala_plen", json={"mode": "active"})
+    await admin.post("/api/rooms/camera_204/temperature", json={"temperature": 16})
+    now = datetime.now(portal.tz)
+    ev = {"summary": "Repetiție", "all_day": False, "start": (now - timedelta(minutes=60)).isoformat(),
+          "end": (now + timedelta(minutes=60)).isoformat(), "precondition_start": (now - timedelta(minutes=90)).isoformat(),
+          "target": 19.0, "target_set": True}
+    portal.schedules["camera_204"] = [ev]
+    await portal.process_holds()
+    await asyncio.sleep(0.1)
+    assert fake.states["climate.camera_204"]["attributes"]["temperature"] == 19
+    restores = lambda: [a for a in portal.audit.tail(50, "camera_204") if a["action"] in ("restore_default", "heating_off", "setback")]
+    portal.schedules["camera_204"] = []  # the calendar reloads
+    await portal._process_event_ends(now + timedelta(minutes=1))
+    await portal._process_event_ends(now + timedelta(minutes=10))
+    assert restores() == [] and fake.states["climate.camera_204"]["attributes"]["temperature"] == 19
+    portal.schedules["camera_204"] = [ev]  # back after 10 minutes: nothing happened
+    await portal._process_event_ends(now + timedelta(minutes=11))
+    assert restores() == [] and not portal._missing_events
+    # Really deleted: after 15 minutes the room goes back to its settings ...
+    portal.schedules["camera_204"] = []
+    await portal._process_event_ends(now + timedelta(minutes=12))
+    await portal._process_event_ends(now + timedelta(minutes=28))
+    await asyncio.sleep(0.1)
+    assert [a["reason"] for a in restores()] == ["event_removed"]
+    assert fake.states["climate.camera_204"]["attributes"]["temperature"] == 16
+    # ... and if it comes back after all, its target is set again.
+    portal.schedules["camera_204"] = [ev]
+    await portal.process_holds()
+    await asyncio.sleep(0.1)
+    assert fake.states["climate.camera_204"]["attributes"]["temperature"] == 19

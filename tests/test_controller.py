@@ -90,6 +90,22 @@ def test_decide_preheat_window():
     assert not decide(est=estimate(-10, 50, lead=0), pre=None).open
 
 
+def test_coast_waits_for_the_event_and_a_warm_room():
+    # P07, 14.12.2026: a 2 h event (08:00-10:00, target 19) with 131 min of learned coast stopped at 07:49.
+    day = NOW.replace(hour=0, minute=0)
+    ev = [{"summary": "Repetiția grădiniță", "all_day": False, "target": 19.0, "target_set": True,
+           "start": (day + timedelta(hours=8)).isoformat(), "end": (day + timedelta(hours=10)).isoformat()}]
+    link = RoomLink("p07", circuit="climate.sala_plen1", category="event")
+
+    def at(h, m, temp):
+        return room_need(link, temp, ev, day + timedelta(hours=h, minutes=m), is_open=True, hysteresis=(0.3, 0.3), coast_min=131)
+    assert at(8, 30, 18.1).heat  # in the event, 0.9 under the target: heats
+    assert at(9, 10, 18.1).heat  # second half, still cold: heats
+    n = at(9, 10, 18.8)
+    assert not n.heat and n.reason == "coast"  # second half and at target: coasts
+    assert at(8, 50, 18.8).reason != "coast"  # first half: no coast however long the learned coast is
+
+
 def test_decide_priority_and_idle():
     eco = room_need(RoomLink("x", circuit="climate.sala_plen1"), 15.0, [], NOW, is_open=False, hysteresis=0.3, maintain=17.0)
     ev = need(20.0, [event(10, 12)])
