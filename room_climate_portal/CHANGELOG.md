@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.33.0
+- **Încălzește și alte camere**: pe pagina unei camere (de exemplu P07), la Program, alegi ce evenimente contează
+  (organizatorul, de exemplu `001 Serviciu plen`, sau un cuvânt din titlu) și ce alte camere se încălzesc pentru
+  ele; fiecare eveniment poate avea și propriile camere. Fiecare cameră pornește la ora ei, după senzorul și
+  circuitul ei, ca toate să fie la țintă la începutul evenimentului.
+- Evenimentele camerelor legate există doar în add-on (nu se scriu în calendare), deci sincronizarea calendarelor
+  nu le șterge.
+- Organizatorul unui eveniment se citește din descrierea lui (linia `Organizator: …`).
+
 ## 0.32.3
 - **Oprirea anticipată nu mai taie încălzirea unui eveniment**: încălzirea se oprește înainte de final cel mult în
   a doua jumătate a evenimentului, niciodată înainte să înceapă, și doar dacă sala a ajuns la țintă (țintă −

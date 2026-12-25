@@ -118,6 +118,10 @@ class Paths:
         return self.data / "room_settings.json"
 
     @property
+    def linked(self) -> Path:
+        return self.data / "linked.json"
+
+    @property
     def apartments(self) -> Path:
         return self.data / "apartments.json"
 

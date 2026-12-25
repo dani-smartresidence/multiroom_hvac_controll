@@ -101,7 +101,7 @@ class FakeHA:
                  "end": (n + timedelta(minutes=149)).replace(second=0, microsecond=0).isoformat(), "description": "target: 22"},
                 {"summary": "Atelier de echipă", "start": (n + timedelta(hours=4)).replace(minute=30, second=0, microsecond=0).isoformat(),
                  "end": (n + timedelta(hours=6)).replace(minute=0, second=0, microsecond=0).isoformat(), "description": "target: 21,5\nprecondition: 30"},
-                {"summary": "Prezentare client", "start": _at(1, 9, 0, n), "end": _at(1, 11, 0, n), "description": "target: 22\nprecondition: 85"},
+                {"summary": "Prezentare client", "start": _at(1, 9, 0, n), "end": _at(1, 11, 0, n), "description": "target: 22\nprecondition: 85\nOrganizator: 001 Serviciu plen"},
                 {"summary": "Sesiune de instruire", "start": _at(1, 13, 0, n), "end": _at(1, 17, 0, n), "description": "țintă: 21\nprecondition: 40"},
                 {"summary": "Curățenie generală", "start": (n + timedelta(days=2)).date().isoformat(), "end": (n + timedelta(days=3)).date().isoformat(), "description": ""},
             ],
