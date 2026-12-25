@@ -1205,3 +1205,55 @@ async def test_running_event_missing_for_a_moment_is_not_deleted(env):
     await portal.process_holds()
     await asyncio.sleep(0.1)
     assert fake.states["climate.camera_204"]["attributes"]["temperature"] == 19
+
+
+def test_parse_owner():
+    from portal.schedule import parse_owner
+    assert parse_owner("target: 22\nOrganizator: 001 Serviciu plen") == "001 Serviciu plen"
+    assert parse_owner("owner: Ana") == "Ana" and parse_owner("") == ""
+
+
+async def test_linked_heating_follows_the_source_event(env):
+    fake, portal, _, admin = env
+    for rid in ("camera_101", "camera_102"):
+        await admin.post(f"/api/plant/rooms/{rid}", json={"circuit": "climate.sala_plen1", "category": "event",
+                                                         "temperature": "sensor.camera_101_temperature"})
+    r = await admin.post("/api/rooms/camera_204/linked", json={"match": "001 Serviciu plen", "rooms": ["camera_101", "camera_102", "camera_204"]})
+    row = await r.json()
+    lk = row["linked"]
+    assert lk["rooms"] == ["camera_101", "camera_102"]  # never the room itself
+    assert [e["summary"] for e in lk["events"]] == ["Prezentare client"] and lk["events"][0]["owner"] == "001 Serviciu plen"
+    start = lk["events"][0]["start"]
+
+    def linked(rid):
+        return [e for e in portal.schedules.get(rid, []) if e.get("linked_from") == "camera_204"]
+    ev = linked("camera_101")
+    assert len(ev) == 1 and ev[0]["start"] == start and ev[0]["target_set"] is False
+    assert portal.event_target_for("camera_101", ev[0]) == portal.options.default_target_temp  # not the source's 22
+    assert any(e["summary"] == "Check-in oaspete" for e in portal.schedules["camera_101"])  # its own events stay
+    lead = portal.lead_minutes(portal.rooms["camera_101"])
+    assert ev[0]["precondition_start"] == (datetime.fromisoformat(start) - timedelta(minutes=lead)).isoformat()
+    # Each room gets its own preheat estimate for the linked event.
+    est = portal.estimates()
+    rooms = {(e["room"], e["event_summary"]) for c in est["circuits"] for e in c["rooms"]}
+    assert ("camera_101", "Prezentare client") in rooms and ("camera_102", "Prezentare client") in rooms
+    rows = {x["id"]: x for x in await (await admin.get("/api/rooms")).json()}
+    assert any(e.get("linked_from_name") == "Camera 204" for e in rows["camera_101"]["events"])
+
+    # This event only: camera_102 alone; then back to the rule.
+    row = await (await admin.post("/api/rooms/camera_204/linked/event", json={"start": start, "rooms": ["camera_102"]})).json()
+    assert row["linked"]["events"][0]["custom"] and linked("camera_101") == [] and len(linked("camera_102")) == 1
+    await admin.post("/api/rooms/camera_204/linked/event", json={"start": start, "rooms": None})
+    assert len(linked("camera_101")) == 1
+    assert (await admin.post("/api/rooms/camera_204/linked/event", json={"start": "2020-01-01T00:00:00+02:00", "rooms": []})).status == 404
+
+    # The calendar is read again (the sync rewrote it): the linked events stay; when the event goes away, so do they.
+    await portal.refresh_schedule("camera_204")
+    assert len(linked("camera_101")) == 1
+    fake.calendars["calendar.camera_204"] = [e for e in fake.calendars["calendar.camera_204"] if e["summary"] != "Prezentare client"]
+    await portal.refresh_schedule("camera_204")
+    assert linked("camera_101") == [] and linked("camera_102") == []
+    assert any(a["action"] == "linked_rule" for a in portal.audit.tail(20, "camera_204"))
+    # No rule any more.
+    row = await (await admin.post("/api/rooms/camera_204/linked", json={"match": "", "rooms": []})).json()
+    assert row["linked"] == {"match": "", "rooms": [], "events": []}

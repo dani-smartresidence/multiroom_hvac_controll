@@ -525,6 +525,7 @@ def build_admin_app(portal: Portal) -> web.Application:
             "event_now": snap["event_now"],
             "pause": snap["pause"],
             "heat_cause": snap["heat_cause"],
+            "linked": portal.linked_view(rid),
             "maintenance": snap["maintenance"],
             "preheat_progress": preheat_progress(rid, link),
             "events": timed[:5],
@@ -698,6 +699,29 @@ def build_admin_app(portal: Portal) -> web.Application:
         except HAError as err:
             return _json({"error": f"Home Assistant: {err.message}"}, 502)
         await asyncio.sleep(0.3)
+        return _json(room_row(rid))
+
+    @routes.post("/api/rooms/{room_id}/linked")
+    async def linked_rule(request):
+        rid = get_room(request)
+        data = await admin_body(request)
+        rooms = data.get("rooms") or []
+        if not isinstance(rooms, list):
+            return _json({"error": "Lista de camere e invalidă"}, 400)
+        portal.set_linked_rule(rid, str(data.get("match") or ""), [str(r) for r in rooms])
+        return _json(room_row(rid))
+
+    @routes.post("/api/rooms/{room_id}/linked/event")
+    async def linked_event(request):
+        rid = get_room(request)
+        data = await admin_body(request)
+        rooms = data.get("rooms")
+        if rooms is not None and not isinstance(rooms, list):
+            return _json({"error": "Lista de camere e invalidă"}, 400)
+        try:
+            portal.set_linked_event(rid, str(data.get("start") or ""), None if rooms is None else [str(r) for r in rooms])
+        except KeyError:
+            return _json({"error": "Evenimentul nu mai e în calendar"}, 404)
         return _json(room_row(rid))
 
     @routes.post("/api/rooms/{room_id}/lead_time")

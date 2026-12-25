@@ -703,12 +703,43 @@
     var evs = (r.events || []).map(function (e) {
       var d = new Date(e.start);
       return '<li class="ev"><span class="ev-day"><small>' + esc(d.toLocaleDateString("ro-RO", { weekday: "short", day: "numeric", timeZone: TZ })) + "</small><b>" + hm(e.start) + "</b></span>" +
-        '<span class="ev-txt"><b>' + esc(e.summary || "(fără titlu)") + "</b><small>până la " + hm(e.end) + " · ținta " + num(e.target) + " °C" +
+        '<span class="ev-txt"><b>' + esc(e.summary || "(fără titlu)") + "</b>" +
+        (e.linked_from ? '<span class="ev-link">pentru evenimentul din ' + esc(e.linked_from_name || e.linked_from) + "</span>" : "") +
+        "<small>până la " + hm(e.end) + " · ținta " + num(e.target) + " °C" +
         (e.precondition_start ? " · preîncălzire de la <b>" + when2(e.precondition_start) + "</b>" : "") + "</small></span></li>";
     }).join("");
     return (evs ? '<ul class="evs">' + evs + "</ul>" : '<p class="after">' + (r.calendar ? "Niciun eveniment cu oră în calendar." : "Camera nu are calendar.") + "</p>") +
       '<p class="after">Calendar: <span class="mono">' + esc(r.calendar || "–") + "</span></p>" +
-      '<div class="psub"><h3 class="plbl">Preîncălzire</h3>' + leadBlock(r) + "</div>";
+      '<div class="psub"><h3 class="plbl">Preîncălzire</h3>' + leadBlock(r) + "</div>" +
+      '<div class="psub"><h3 class="plbl">Încălzește și alte camere</h3>' + linkedBlock(r) + "</div>";
+  }
+  // Linked heating: events of this room (e.g. 001 Serviciu plen) also heat the rooms ticked here, each with its
+  // own preheat so all are warm when the event starts. Every change is saved at once.
+  function roomChecks(r, picked, attrs) {
+    return '<div class="lk-rooms">' + ROOMS.filter(function (x) { return x.id !== r.id; }).map(function (x) {
+      var ok = x.category === "event" && x.circuit, on = picked.indexOf(x.id) !== -1;
+      return '<label class="lk-room' + (ok ? "" : " off") + '"' + (ok ? "" : ' title="' + esc(x.circuit ? "Pune camera pe „După evenimentele din calendar” la Instalație" : "Camera nu are circuit") + '"') + ">" +
+        '<input type="checkbox" value="' + esc(x.id) + '"' + attrs + (on ? " checked" : "") + (ok || on ? "" : " disabled") + "> " + esc(x.name) + "</label>";
+    }).join("") + "</div>";
+  }
+  function linkedBlock(r) {
+    var lk = r.linked || { match: "", rooms: [], events: [] }, id = esc(r.id);
+    var names = function (ids) { return ids.map(function (i) { var x = roomById(i); return x ? x.name : i; }); };
+    var evs = lk.events.map(function (e) {
+      var nm = names(e.rooms);
+      return '<details class="lk-ev"><summary><b>' + esc(time(e.start)) + "</b> " + esc(e.summary) +
+        '<small>' + (nm.length ? esc(nm.length + (nm.length === 1 ? " cameră: " : " camere: ") + nm.join(", ")) : "nicio cameră") +
+        (e.custom ? " · ales doar pentru acest eveniment" : "") + "</small></summary>" +
+        roomChecks(r, e.rooms, ' data-lk-ev="' + esc(e.start) + '" data-room="' + id + '"') +
+        (e.custom ? '<button type="button" class="small" data-lk-reset="' + esc(e.start) + '" data-room="' + id + '">Ca la regulă</button>' : "") + "</details>";
+    }).join("");
+    return '<p class="after">Evenimentele acestei camere care se potrivesc încălzesc și camerele bifate. Fiecare cameră pornește la ora ei, ' +
+        "după senzorul și circuitul ei, ca toate să fie la țintă la începutul evenimentului. Ținta e Confortul fiecărei camere.</p>" +
+      '<label class="lk-match">Evenimente cu organizatorul sau titlul <input type="text" data-lk-match="' + id + '" value="' + esc(lk.match) +
+        '" placeholder="001 Serviciu plen"></label>' +
+      roomChecks(r, lk.rooms, ' data-lk-rule="' + id + '"') +
+      (lk.match ? (evs ? '<h4 class="plbl">Următoarele evenimente care se potrivesc</h4>' + evs :
+        '<p class="after">Niciun eveniment din calendar nu se potrivește acum. Organizatorul apare în calendar după actualizarea scriptului de sincronizare (linia „Organizator: …”).</p>') : "");
   }
   // Pre-heat lead before each calendar event, set per room here (events don't carry one).
   function leadBlock(r) {
@@ -773,6 +804,25 @@
     });
   }
   document.addEventListener("change", function (ev) {
+    // Linked heating: the rule (match text + rooms) and one event's own rooms are saved on every change.
+    var lm = ev.target.closest("[data-lk-match], [data-lk-rule]");
+    if (lm) {
+      var lid = lm.getAttribute("data-lk-match") || lm.getAttribute("data-lk-rule"), box = lm.closest(".psub");
+      var picked = [].map.call(box.querySelectorAll("input[data-lk-rule]:checked"), function (i) { return i.value; });
+      return sendRoom(lid, "linked", { match: box.querySelector("[data-lk-match]").value, rooms: picked }).then(function (row) {
+        replaceRoom(row);
+        flash(row.name + ": " + (row.linked.rooms.length ? row.linked.rooms.length + " camere încălzite pentru „" + row.linked.match + "”" : "nicio cameră legată"));
+      }).catch(function (e) { flash(e.message); });
+    }
+    var le = ev.target.closest("[data-lk-ev]");
+    if (le) {
+      var eid = le.getAttribute("data-room"), start = le.getAttribute("data-lk-ev"), det = le.closest(".lk-ev");
+      var eps = [].map.call(det.querySelectorAll("input[data-lk-ev]:checked"), function (i) { return i.value; });
+      return sendRoom(eid, "linked/event", { start: start, rooms: eps }).then(function (row) {
+        replaceRoom(row);
+        flash(row.name + ": camerele pentru acest eveniment au fost salvate");
+      }).catch(function (e) { flash(e.message); });
+    }
     var pf = ev.target.closest("#room-panel [data-field]");
     if (pf && window.Plant) {
       var fid = pf.getAttribute("data-room"), fr = roomById(fid);
@@ -1035,6 +1085,13 @@
     var menu = $("#all-menu");
     if (menu.open && !menu.contains(ev.target)) menu.open = false;
     if (ev.target.closest(".menu-pop button")) menu.open = false;
+    var lkr = ev.target.closest("button[data-lk-reset]");
+    if (lkr) {
+      return sendRoom(lkr.getAttribute("data-room"), "linked/event", { start: lkr.getAttribute("data-lk-reset"), rooms: null }).then(function (row) {
+        replaceRoom(row);
+        flash(row.name + ": evenimentul folosește din nou camerele regulii");
+      }).catch(function (e) { flash(e.message); });
+    }
     var lrb = ev.target.closest("button[data-lead-reset]");
     if (lrb) {
       var lrid = lrb.getAttribute("data-lead-reset");

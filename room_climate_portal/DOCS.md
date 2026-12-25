@@ -418,7 +418,28 @@ temperatura camerei, temperatura de afară și perioadele în care circuitul a f
 automatizări: dacă semnalul de funcționare nu revine în 15 minute de la pornirea Home Assistant, ele sunt
 repornite.
 
-## 13. Apartamente (termostatele locatarilor)
+## 13. Încălzește și alte camere (evenimente legate)
+
+Pe pagina unei camere (de exemplu P07 - Sala plen) → **Program** → **Încălzește și alte camere**:
+
+- **Evenimente cu organizatorul sau titlul**: de exemplu `001 Serviciu plen`. Se potrivește cu organizatorul
+  scris în descrierea evenimentului (linia `Organizator: …`) sau cu un cuvânt din titlu.
+- Bifează camerele care trebuie încălzite pentru aceste evenimente. Sunt disponibile camerele pe **După
+  evenimentele din calendar**, legate de un circuit; celelalte apar estompate.
+- La **Următoarele evenimente care se potrivesc**, fiecare eveniment poate avea propriile camere (bifează doar
+  pentru el); **Ca la regulă** revine la camerele bifate sus. Totul se salvează la fiecare bifă.
+
+Fiecare cameră bifată primește evenimentul cu ținta ei (Confortul camerei, altfel ținta implicită) și cu ora ei
+de pornire, estimată din senzorul și circuitul ei, ca toate camerele să fie la țintă la începutul evenimentului.
+Evenimentul apare și în Programul camerei, cu „pentru evenimentul din P07”.
+
+Aceste evenimente există doar în add-on: nu se scriu în niciun calendar, deci sincronizarea calendarelor (care
+le rescrie la 10 minute) nu le poate șterge. Când evenimentul dispare din calendarul sursă, dispar și ele.
+
+**Organizatorul în calendar:** scriptul de sincronizare trebuie să scrie în descrierea fiecărui eveniment linia
+`Organizator: <owner_Name>` (din API-ul de rezervări).
+
+## 14. Apartamente (termostatele locatarilor)
 
 Tab-ul **Apartamente** din administrare e pentru cei care locuiesc în apartamente. E separat de încălzirea
 clădirii: apartamentele nu apar la Camere și nu sunt legate de centrale, circuite sau calendare.

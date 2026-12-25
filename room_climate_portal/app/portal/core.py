@@ -19,6 +19,7 @@ from .datalog import DataLog
 from .ha import HAClient, HAError
 from .pins import PinStore
 from .holds import DefaultsStore, HoldError, HoldStore, parse_hhmm
+from .linked import LinkedStore, derive as derive_linked, matches as linked_matches
 from .model import Candidate, CircuitPlan, coast_minutes, fit_models, model_for, plan_circuits, setback_floor
 from .rooms import FINE_STEP, Room, _entity_area, clamp_setpoint, discover, load_overrides
 from .schedule import build_events, next_precondition
@@ -92,7 +93,8 @@ class Portal(ApartmentsMixin):
         )
         self.rooms: dict[str, Room] = {}
         self.states: dict[str, dict] = {}
-        self.schedules: dict[str, list[dict]] = {}
+        self.schedules: dict[str, list[dict]] = {}  # each room's events: its calendar's plus the linked ones (linked.py)
+        self._calendar_events: dict[str, list[dict]] = {}  # each room's events from its own calendar
         self.tz = ZoneInfo("UTC")
         self._watchers: dict[str, set[asyncio.Queue]] = defaultdict(set)
         self._entity_rooms: dict[str, set[str]] = {}
@@ -130,6 +132,7 @@ class Portal(ApartmentsMixin):
         self._preheat: dict[str, dict] = {}  # circuit -> preheat plan, frozen when the circuit opened for it
         self._pending_switch: dict[str, tuple[str, int]] = {}  # circuit -> (preset sent, when)
         self._notified: dict[str, float] = {}
+        self.linked = LinkedStore(paths.linked)
         self._init_apartments(paths, options)
         ha.on_connect = self._on_connect
         ha.on_disconnect = self._on_disconnect
@@ -1204,7 +1207,7 @@ class Portal(ApartmentsMixin):
             raw: list[dict] = []
             # A calendar that can't be read right now (unavailable while its integration reloads, or a failed
             # call) keeps the room's last schedule: an empty one would end preheats and close circuits.
-            known = room_id in self.schedules
+            known = room_id in self._calendar_events
             if room.calendar:
                 state = (self.states.get(room.calendar) or {}).get("state")
                 if known and state in UNREADABLE:
@@ -1228,15 +1231,76 @@ class Portal(ApartmentsMixin):
                     _LOGGER.warning("No answer from %s; keeping its last schedule", room.calendar)
                     return
                 raw = (answer or {}).get("events") or []
-            self.schedules[room_id] = build_events(
+            self._calendar_events[room_id] = build_events(
                 raw,
                 lead_minutes=self.lead_minutes(room),
                 default_target=self.options.default_target_temp,
                 tz=self.tz,
                 now=now,
             )
+            changed = self.compose_schedules()
         await self._publish_precondition_sensor(room)
         self.broadcast(room_id, {"type": "room", "room": self.snapshot(room_id)})
+        for rid in changed - {room_id}:
+            self.broadcast(rid, {"type": "room", "room": self.snapshot(rid)})
+
+    # ------------------------------------------------------------ linked heating (linked.py)
+    def compose_schedules(self) -> set[str]:
+        """Each room's events = its calendar's + the events linked to it from other rooms. Returns the rooms
+        whose events changed."""
+        names = {rid: r.name for rid, r in self.rooms.items()}
+        linked = derive_linked(self._calendar_events, self.linked, names,
+                               lambda rid: self.lead_minutes(self.rooms[rid]), self.options.default_target_temp)
+        changed = set()
+        for rid in set(self._calendar_events) | set(linked) | {r for r in self.schedules if r in self.rooms}:
+            events = sorted(self._calendar_events.get(rid, []) + linked.get(rid, []), key=lambda e: e["start"])
+            if events != self.schedules.get(rid):
+                changed.add(rid)
+                self.schedules[rid] = events
+        return changed
+
+    def linked_view(self, room_id: str) -> dict:
+        """Admin page: this room's rule, its upcoming matching events with their rooms, and the rooms to choose from."""
+        rule = self.linked.rule(room_id) or {"match": "", "rooms": []}
+        events = []
+        for ev in self._calendar_events.get(room_id, []):
+            if linked_matches(ev, rule["match"]):
+                events.append({"start": ev["start"], "end": ev["end"], "summary": ev["summary"], "owner": ev.get("owner") or "",
+                               "rooms": self.linked.rooms_for(room_id, ev), "custom": self.linked.is_custom(room_id, ev)})
+        return {"match": rule["match"], "rooms": rule["rooms"], "events": events[:8]}
+
+    def linked_candidates(self) -> list[dict]:
+        """Rooms that can be heated for a linked event: heated after events, with a circuit."""
+        out = []
+        for rid, room in sorted(self.rooms.items(), key=lambda x: (x[1].subtitle, x[1].name)):
+            link = self.topology.link(rid)
+            out.append({"id": rid, "name": room.name, "floor": room.subtitle,
+                        "ok": bool(link and link.category == "event" and link.circuit),
+                        "why": "" if link and link.category == "event" and link.circuit else
+                        ("fără circuit" if not (link and link.circuit) else "nu e pe „După evenimentele din calendar”")})
+        return out
+
+    def set_linked_rule(self, room_id: str, match: str, rooms: list[str], client: str = "admin") -> dict:
+        rooms = [r for r in rooms if r in self.rooms]
+        before = self.linked.rule(room_id)
+        rule = self.linked.set_rule(room_id, match, rooms)
+        self.audit.write(room=room_id, action="linked_rule", client=client, old=before, new=rule)
+        self._linked_changed()
+        return self.linked_view(room_id)
+
+    def set_linked_event(self, room_id: str, start: str, rooms: list[str] | None, client: str = "admin") -> dict:
+        if not any(e["start"] == start for e in self._calendar_events.get(room_id, [])):
+            raise KeyError(start)
+        rooms = None if rooms is None else [r for r in rooms if r in self.rooms]
+        self.linked.set_event(room_id, start, rooms)
+        self.audit.write(room=room_id, action="linked_event", client=client, start=start, new=rooms)
+        self._linked_changed()
+        return self.linked_view(room_id)
+
+    def _linked_changed(self) -> None:
+        self.linked.prune(datetime.now(self.tz))
+        for rid in self.compose_schedules():
+            self.broadcast(rid, {"type": "room", "room": self.snapshot(rid)})
 
     async def _publish_precondition_sensor(self, room: Room) -> None:
         if not self.options.publish_precondition_sensors:

@@ -2,7 +2,8 @@
 
 Precondition start = event start - lead time. The lead time is the room's own setting
 (admin page; else its lead-time entity, else the add-on default). Calendar events do not
-carry a lead time; an event can only set its target with a line like ``target: 22``.
+carry a lead time; an event can only set its target with a line like ``target: 22``, and say who organizes it
+with a line like ``Organizator: 001 Serviciu plen`` (the calendar sync writes it; linked heating matches on it).
 """
 from __future__ import annotations
 
@@ -10,7 +11,13 @@ import re
 from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
+OWNER_RE = re.compile(r"^\s*(?:organizator|owner)\s*:\s*(.+?)\s*$", re.I | re.M)
 TARGET_RE = re.compile(r"(?:target|tinta|țintă|ținta|temp(?:eratura)?)\s*[:=]\s*(\d{1,2}(?:[.,]\d+)?)", re.I)
+
+
+def parse_owner(text: str | None) -> str:
+    m = OWNER_RE.search(text or "")
+    return m.group(1) if m else ""
 
 
 def parse_target(text: str | None) -> float | None:
@@ -68,6 +75,7 @@ def build_events(
             {
                 "summary": ev.get("summary") or "",
                 "location": ev.get("location") or "",
+                "owner": parse_owner(description),
                 "start": start.isoformat(),
                 "end": end.isoformat(),
                 "all_day": all_day,
