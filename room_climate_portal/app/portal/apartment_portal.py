@@ -6,7 +6,7 @@ import time
 from datetime import datetime
 
 from .apartments import (
-    ACCESS, DEFAULT_PIN, GUARD_HYSTERESIS, MAX_TEMP, MIN_TEMP, MODES, ApartmentError, ApartmentStore,
+    ACCESS, DEFAULT_MANUAL, DEFAULT_PIN, GUARD_HYSTERESIS, MAX_TEMP, MIN_TEMP, MODES, ApartmentError, ApartmentStore,
     check_program, check_temp, decode_program, encode_program, mode_of, parse_until,
 )
 from .ha import HAError
@@ -85,6 +85,9 @@ class ApartmentsMixin:
             "available": bool(st) and st.get("state") not in ("unavailable", "unknown"),
             "hvac_mode": st.get("state"),
             "mode": mode_of(apt, st),
+            # Manual = a fixed temperature: the thermostat's while it is on one, else the last one chosen.
+            "manual_temp": num(attrs.get("temperature")) if mode_of(apt, st) == "manual" and num(attrs.get("temperature")) is not None
+                           else float(apt.get("manual_temp") or DEFAULT_MANUAL),
             "heating": attrs.get("hvac_action") == "heating",
             "current": num(attrs.get("current_temperature")),
             "target": num(attrs.get("temperature")),
@@ -266,13 +269,16 @@ class ApartmentsMixin:
             if st.get("state") == "off":
                 svc["hvac_mode"] = "heat"
             await self.ha.call_service("climate", "set_temperature", svc, entity_id=climate)
-            self.apartments.update(apt_id, intent=None, away_until=None, guard=False)
+            self.apartments.update(apt_id, intent=None, away_until=None, guard=False, manual_temp=t)
             self.audit.write(room="ap:" + apt_id, action="set_temperature", new=t, client=client, by=who)
         elif action == "mode":
             mode = data.get("mode")
             if mode not in MODES:
                 raise ApartmentError("Mod necunoscut.")
             changes: dict = {"intent": mode, "intent_at": time.time(), "away_until": None, "guard": False}
+            cur = self.states.get(climate) or {}
+            if mode_of(apt, cur) == "manual" and (cur.get("attributes") or {}).get("temperature") is not None:
+                changes["manual_temp"] = float(cur["attributes"]["temperature"])  # kept for the Manual button
             if mode == "program":
                 await self.ha.call_service("climate", "set_hvac_mode", {"hvac_mode": "auto"}, entity_id=climate)
             elif mode == "off":
@@ -281,6 +287,8 @@ class ApartmentsMixin:
                 if data.get("temperature") is not None:
                     changes[f"{mode}_temp"] = check_temp(data["temperature"], frost)
                 temp = changes.get(f"{mode}_temp", apt.get(f"{mode}_temp"))
+                if temp is None:  # manual, never chosen
+                    temp = DEFAULT_MANUAL
                 temp = check_temp(temp, frost)
                 if mode == "away":
                     until = parse_until(data.get("until"), self.tz)

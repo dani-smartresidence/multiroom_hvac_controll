@@ -70,6 +70,22 @@ async def test_apartment_page_and_admin(env):
     r = await guest.post(api + "/action", json={"action": "temperature", "temperature": 23})
     assert r.status == 200 and fake.states["climate.apartament1"]["attributes"]["temperature"] == 23
 
+    await asyncio.sleep(0.1)
+    snap = await (await guest.get(api)).json()
+    assert snap["mode"] == "manual" and snap["manual_temp"] == 23
+
+    # Manual remembers its temperature: Comfort, then Manual again → back to 23 °C.
+    portal._last_change.clear()
+    await guest.post(api + "/action", json={"action": "mode", "mode": "comfort"})
+    await asyncio.sleep(0.1)
+    assert fake.states["climate.apartament1"]["attributes"]["temperature"] == 22
+    portal._last_change.clear()
+    r = await guest.post(api + "/action", json={"action": "mode", "mode": "manual"})
+    assert r.status == 200
+    await asyncio.sleep(0.1)
+    assert fake.states["climate.apartament1"]["state"] == "heat" and fake.states["climate.apartament1"]["attributes"]["temperature"] == 23
+    assert (await (await guest.get(api)).json())["mode"] == "manual"
+
     # Away until tomorrow: heat at the away temperature, back to the program when the time has come.
     portal._last_change.clear()
     until = (datetime.now(portal.tz) + timedelta(days=1)).strftime("%Y-%m-%dT%H:%M")

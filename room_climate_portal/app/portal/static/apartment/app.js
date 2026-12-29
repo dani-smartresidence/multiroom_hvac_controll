@@ -10,7 +10,7 @@
       prog_locked: "Programul săptămânal se folosește doar pe modul Program. Treci pe Program ca să-l modifici.", prog_use: "Treci pe Program",
       mf_program: "Urmează programul săptămânal. Următoarea schimbare: {next}.", mf_comfort: "Ține {t} °C până alegi altceva.",
       mf_away: "Ține {t} °C.", mf_away_until: "Ține {t} °C până {when}, apoi revine la program.", mf_off: "Termostatul e oprit. Protecția la îngheț rămâne activă ({t} °C).",
-      mf_manual: "Temperatură aleasă manual. Alege un mod ca să revii la program.",
+      mf_manual: "Temperatură fixă: {t} °C, reglată cu − / + (sau pe termostat). Rămâne așa până alegi alt mod.",
       away_temp: "Temperatura cât lipsiți", away_until: "Mă întorc pe (opțional)", away_hint: "La ora aleasă, termostatul revine singur la program.",
       away_start: "Pornește", cancel: "Renunță",
       gas: "Consum de gaz", today: "Azi", this_month: "Luna aceasta",
@@ -38,7 +38,7 @@
       prog_locked: "The weekly program is used only in Program mode. Switch to Program to edit it.", prog_use: "Switch to Program",
       mf_program: "Following the weekly program. Next change: {next}.", mf_comfort: "Keeps {t} °C until you choose otherwise.",
       mf_away: "Keeps {t} °C.", mf_away_until: "Keeps {t} °C until {when}, then back to the program.", mf_off: "The thermostat is off. Frost protection stays on ({t} °C).",
-      mf_manual: "Temperature set by hand. Choose a mode to go back to the program.",
+      mf_manual: "Fixed temperature: {t} °C, set with − / + (or on the thermostat). Stays until you choose another mode.",
       away_temp: "Temperature while away", away_until: "Back on (optional)", away_hint: "At that time the thermostat goes back to the program by itself.",
       away_start: "Start", cancel: "Cancel",
       gas: "Gas consumption", today: "Today", this_month: "This month",
@@ -158,6 +158,7 @@
     $("mode-now-detail").textContent = det;
     $("m-comfort-sub").textContent = fmt(apt.comfort_temp) + "°";
     $("m-away-sub").textContent = fmt(apt.away_temp) + "°";
+    $("m-manual-sub").textContent = fmt(apt.manual_temp) + "°";
     $("m-program-sub").textContent = "";
     $("m-off-sub").textContent = "";
     var foot = "";
@@ -165,7 +166,7 @@
     else if (apt.mode === "comfort") foot = t("mf_comfort", { t: fmt(apt.comfort_temp) });
     else if (apt.mode === "away") foot = apt.away_until ? t("mf_away_until", { t: fmt(apt.away_temp), when: when(apt.away_until) }) : t("mf_away", { t: fmt(apt.away_temp) });
     else if (apt.mode === "off") foot = t("mf_off", { t: fmt(apt.frost_temp) });
-    else foot = t("mf_manual");
+    else foot = t("mf_manual", { t: fmt(apt.target) });
     $("mode-foot").textContent = foot;
     $("guard").hidden = !apt.guard;
     $("guard-msg").textContent = t("guard_msg", { t: fmt(apt.frost_temp) });
@@ -188,7 +189,7 @@
   }
 
   // ------------------------------------------------------------------ program editor
-  var MODE_KEYS = ["program", "comfort", "away", "off"];
+  var MODE_KEYS = ["program", "manual", "comfort", "away", "off"];
   function program() { return draft || apt.program; }
   function renderProgram() {
     var p = program(), names = t("days");
