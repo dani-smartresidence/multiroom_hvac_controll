@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.34.0
+- **Mod nou de centrală: Termostate.** Pentru camerele în care termostatul ESPHome își comandă singur releul și
+  cere căldură de la centrală, add-on-ul nu mai comută circuitele și robinetele: setează doar termostatul fiecărei
+  camere (ținta evenimentului de la ora de preîncălzire, apoi Eco-ul camerei sau setările ei de după evenimente).
+  Ce se schimbă direct pe termostat nu mai e anulat de add-on (de exemplu releul P02 oprit după un minut).
+- În modul Termostate, după un eveniment sau după încălzirea manuală, termostatul revine la **Eco**-ul camerei,
+  dacă are unul; Eco nou setat se aplică imediat.
+
 ## 0.33.0
 - **Încălzește și alte camere**: pe pagina unei camere (de exemplu P07), la Program, alegi ce evenimente contează
   (organizatorul, de exemplu `001 Serviciu plen`, sau un cuvânt din titlu) și ce alte camere se încălzesc pentru

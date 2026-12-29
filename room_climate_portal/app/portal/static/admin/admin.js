@@ -910,7 +910,7 @@
     preheat_warm: "cald înainte de eveniment", event: "eveniment", event_no_sensor: "eveniment fără senzor", frost: "antiîngheț",
     setback: "temperatura minimă de așteptare", coast: "oprire anticipată", test_a: "test A", test_b: "test B", idle: "nimic de încălzit",
     automation_on: "o automatizare preluată a fost repornită", maintain: "Eco", manual: "încălzire manuală",
-    paused: "destul de cald", blocked: "centrală blocată pentru mentenanță"
+    paused: "destul de cald", blocked: "centrală blocată pentru mentenanță", eco_set: "Eco setat"
   };
   var FIELD = { boiler: "centrală", circuit: "circuit", valve: "robinet", temperature: "senzor", category: "încălzire", comfort: "confort" };
   function reason(r) { return REASON[r] || String(r || "").replace(/_/g, " "); }
@@ -945,6 +945,7 @@
       case "default_preset": return "Setările camerei: preset " + esc(presetLabel(a.old || "none")) + " → " + esc(presetLabel(a.new || "none")) + " (după încălzirea manuală)";
       case "heating_off": return "Încălzire oprită (" + esc(reason(a.reason)) + ")";
       case "setback": return "Coborâtă la " + num(a.new) + " °C (" + esc(reason(a.reason)) + ")";
+      case "restore_eco": return "Termostat pe Eco, " + num(a.new) + " °C (" + esc(reason(a.reason)) + ")";
       case "hold_end_eco": return "Încălzire manuală încheiată → Eco (" + esc(a.new) + ")";
       case "restore_default": return "Înapoi la setările camerei: " + esc(MODE_LABEL[a.mode] || a.mode) +
         (a.preset ? " · preset " + esc(presetLabel(a.preset)) : "") + (a.mode !== "off" && a.new != null ? " " + num(a.new) + " °C" : "") + " (" + esc(reason(a.reason)) + ")";
@@ -972,7 +973,7 @@
     var m = Math.max(0, Math.round((ts * 1000 - new Date(since).getTime()) / 60000));
     return m < 60 ? m + " min" : Math.floor(m / 60) + " h" + (m % 60 ? " " + (m % 60) + " min" : "");
   }
-  function modeName(m) { return m === "active" ? "Activ" : m === "shadow" ? "Simulare" : m === "blocked" ? "Blocat" : m; }
+  function modeName(m) { return m === "active" ? "Activ" : m === "shadow" ? "Simulare" : m === "blocked" ? "Blocat" : m === "thermostats" ? "Termostate" : m; }
 
   // ------------------------------------------------------------ loading
   function load() {

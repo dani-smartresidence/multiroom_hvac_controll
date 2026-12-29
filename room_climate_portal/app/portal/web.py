@@ -774,6 +774,8 @@ def build_admin_app(portal: Portal) -> web.Application:
             portal.set_maintain_temp(rid, None if value in (None, "") else float(value))
         except (TypeError, ValueError):
             return _json({"error": "Temperatura între întâlniri trebuie să fie între 5 și 25 °C"}, 400)
+        if value not in (None, ""):
+            await portal.apply_eco_now(rid)
         return _json(room_row(rid))
 
     @routes.post("/api/rooms/{room_id}/caption")
