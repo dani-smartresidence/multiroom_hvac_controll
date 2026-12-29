@@ -56,6 +56,7 @@
         <div class="state" id="action"></div>
         <button class="btn plus" id="plus" type="button" aria-label="+">+</button>
       </div>
+      <div class="amode-now" id="mode-now" aria-live="polite"><span data-i18n="mode_now"></span> <b id="mode-now-name"></b><span id="mode-now-detail"></span></div>
       <div class="amodes" id="modes" role="group" aria-label="Mod">
         <button type="button" data-mode="program"><span data-i18n="m_program"></span><small id="m-program-sub"></small></button>
         <button type="button" data-mode="comfort"><span data-i18n="m_comfort"></span><small id="m-comfort-sub"></small></button>
@@ -80,6 +81,7 @@
 
     <div class="sec" id="prog-sec"><h2 data-i18n="program"></h2><span class="muted" id="prog-at"></span></div>
     <div class="card prog" id="prog">
+      <div class="prog-lock" id="prog-lock" hidden><p data-i18n="prog_locked"></p><button type="button" class="pri" id="prog-use" data-i18n="prog_use"></button></div>
       <div class="days" id="days" role="tablist"></div>
       <div class="periods" id="periods"></div>
       <div class="hbtns copy">

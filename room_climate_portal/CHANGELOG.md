@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.35.1
+- **Apartamente: se vede modul activ.** Deasupra butoanelor apare „Acum: Program / Confort / Plecat / Oprit /
+  Manual”, cu temperatura sau următoarea schimbare; butonul modului activ e evidențiat mai clar. Manual (temperatură
+  aleasă de mână) nu are buton, dar acum e afișat.
+- **Programul săptămânal se poate modifica doar pe modul Program.** Pe celelalte moduri e afișat estompat, cu
+  butonul „Treci pe Program”.
+
 ## 0.35.0
 - **Blocat oprește și termostatele camerelor.** Cum termostatele ESPHome cer singure căldură de la centrală, pe
   Blocat add-on-ul le oprește pe toate cele ale centralei, iar un termostat pornit între timp (de pe dispozitiv

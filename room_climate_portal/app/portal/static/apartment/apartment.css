@@ -38,3 +38,23 @@
 .toggle[aria-checked="true"] i{left:23px}
 .toggle:disabled{opacity:.45}
 @media (max-width:360px){.amodes{grid-template-columns:repeat(2,1fr)}}
+
+/* The mode in use, named above the buttons (Manual has no button of its own) */
+.amode-now{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px;margin-top:14px;padding:9px 12px;border-radius:12px;font-size:14px;background:var(--soft);border:1px solid var(--line)}
+.amode-now b{font-weight:700}
+.amode-now span:last-child{color:var(--muted)}
+.amode-now.m-program{border-color:var(--ink)}
+.amode-now.m-comfort{background:var(--heat-soft);border-color:var(--heat)}
+.amode-now.m-comfort b{color:var(--heat-ink)}
+.amode-now.m-away{background:var(--ok-soft);border-color:var(--ok)}
+.amode-now.m-away b{color:var(--ok)}
+.amode-now.m-manual{background:var(--warn-bg);border-color:var(--warn-ink)}
+.amode-now.m-manual b{color:var(--warn-ink)}
+.amode-now.m-off b{color:var(--muted)}
+.amodes{margin-top:10px}
+.amodes button.on{box-shadow:0 0 0 2px var(--bg),0 0 0 4px var(--ink)}
+/* Weekly program locked outside mode Program */
+.prog-lock{display:flex;flex-direction:column;gap:10px;margin-bottom:12px;padding:12px;border-radius:12px;background:var(--soft);border:1px dashed var(--line);font-size:14px;color:var(--muted)}
+.prog-lock button{align-self:flex-start;padding:10px 14px;border-radius:12px;background:var(--heat);border:1px solid var(--heat);color:#fff;font-weight:600}
+.prog-lock button:disabled{opacity:.45}
+.prog.locked .periods,.prog.locked .copy,.prog.locked #prog-save,.prog.locked #prog-reset{opacity:.45}

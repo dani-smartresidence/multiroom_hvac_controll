@@ -5,7 +5,9 @@
     ro: {
       loading: "Se încarcă…", apartment: "Apartament", live: "Live", offline: "Se reconectează…", target: "Țintă", now: "Acum",
       heating: "Încălzește", idle: "La temperatură", off: "Oprit", unavailable: "Termostat indisponibil",
-      m_program: "Program", m_comfort: "Confort", m_away: "Plecat", m_off: "Oprit",
+      m_program: "Program", m_comfort: "Confort", m_away: "Plecat", m_off: "Oprit", m_manual: "Manual",
+      mode_now: "Acum:", mn_program: " · următoarea schimbare {next}", mn_temp: " · {t} °C", mn_until: " până {when}",
+      prog_locked: "Programul săptămânal se folosește doar pe modul Program. Treci pe Program ca să-l modifici.", prog_use: "Treci pe Program",
       mf_program: "Urmează programul săptămânal. Următoarea schimbare: {next}.", mf_comfort: "Ține {t} °C până alegi altceva.",
       mf_away: "Ține {t} °C.", mf_away_until: "Ține {t} °C până {when}, apoi revine la program.", mf_off: "Termostatul e oprit. Protecția la îngheț rămâne activă ({t} °C).",
       mf_manual: "Temperatură aleasă manual. Alege un mod ca să revii la program.",
@@ -31,7 +33,9 @@
     en: {
       loading: "Loading…", apartment: "Apartment", live: "Live", offline: "Reconnecting…", target: "Target", now: "Now",
       heating: "Heating", idle: "At temperature", off: "Off", unavailable: "Thermostat unavailable",
-      m_program: "Program", m_comfort: "Comfort", m_away: "Away", m_off: "Off",
+      m_program: "Program", m_comfort: "Comfort", m_away: "Away", m_off: "Off", m_manual: "Manual",
+      mode_now: "Now:", mn_program: " · next change {next}", mn_temp: " · {t} °C", mn_until: " until {when}",
+      prog_locked: "The weekly program is used only in Program mode. Switch to Program to edit it.", prog_use: "Switch to Program",
       mf_program: "Following the weekly program. Next change: {next}.", mf_comfort: "Keeps {t} °C until you choose otherwise.",
       mf_away: "Keeps {t} °C.", mf_away_until: "Keeps {t} °C until {when}, then back to the program.", mf_off: "The thermostat is off. Frost protection stays on ({t} °C).",
       mf_manual: "Temperature set by hand. Choose a mode to go back to the program.",
@@ -139,8 +143,19 @@
     document.querySelectorAll("#modes [data-mode]").forEach(function (b) {
       var m = b.getAttribute("data-mode");
       b.classList.toggle("on", apt.mode === m);
+      b.setAttribute("aria-pressed", apt.mode === m ? "true" : "false");
       b.disabled = !usable;
     });
+    // The mode in use, always named: Manual has no button of its own.
+    var mode = MODE_KEYS.indexOf(apt.mode) === -1 ? "manual" : apt.mode;
+    $("mode-now").className = "amode-now m-" + mode;
+    $("mode-now-name").textContent = t("m_" + mode);
+    var det = "";
+    if (mode === "program") det = nextChange() ? t("mn_program", { next: nextChange() }) : "";
+    else if (mode === "comfort") det = t("mn_temp", { t: fmt(apt.comfort_temp) });
+    else if (mode === "away") det = t("mn_temp", { t: fmt(apt.away_temp) }) + (apt.away_until ? t("mn_until", { when: when(apt.away_until) }) : "");
+    else if (mode === "manual") det = t("mn_temp", { t: fmt(apt.target) });
+    $("mode-now-detail").textContent = det;
     $("m-comfort-sub").textContent = fmt(apt.comfort_temp) + "°";
     $("m-away-sub").textContent = fmt(apt.away_temp) + "°";
     $("m-program-sub").textContent = "";
@@ -173,13 +188,19 @@
   }
 
   // ------------------------------------------------------------------ program editor
+  var MODE_KEYS = ["program", "comfort", "away", "off"];
   function program() { return draft || apt.program; }
   function renderProgram() {
     var p = program(), names = t("days");
     $("days").innerHTML = names.map(function (n, i) {
       return '<button type="button" role="tab" data-day="' + i + '" aria-selected="' + (i === day) + '"' + (i === day ? ' class="on"' : "") + ">" + esc(n) + "</button>";
     }).join("");
-    var ro = apt.view_only;
+    // The program can be changed only while the thermostat follows it (mode Program).
+    var locked = apt.mode !== "program";
+    $("prog-lock").hidden = !locked || apt.view_only;
+    $("prog-use").disabled = !(apt.available && apt.connected);
+    $("prog").classList.toggle("locked", locked);
+    var ro = apt.view_only || locked;
     var rows = p[day].map(function (row, i) {
       return '<div class="prow"><span class="pn">' + esc(t("period", { n: i + 1 })) + "</span>" +
         '<input type="time" data-time="' + i + '" value="' + esc(row[0]) + '" aria-label="' + esc(t("from")) + '"' + (ro ? " disabled" : "") + ">" +
@@ -219,6 +240,9 @@
     var to = which === "week" ? [0, 1, 2, 3, 4] : which === "weekend" ? [5, 6] : [0, 1, 2, 3, 4, 5, 6];
     to.forEach(function (d) { p[d] = JSON.parse(src); });
     renderProgram();
+  });
+  $("prog-use").addEventListener("click", function () {
+    act({ action: "mode", mode: "program" }).then(function (res) { if (!res.ok) toast(errText(res), true); else toast(t("saved")); render(); });
   });
   $("prog-reset").addEventListener("click", function () { draft = null; $("prog-err").textContent = ""; renderProgram(); });
   $("prog-save").addEventListener("click", function () {
