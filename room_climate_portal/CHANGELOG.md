@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.35.2
+- **Apartamente: buton Manual.** Modul manual al termostatului (temperatură fixă, reglată cu − / + sau pe
+  termostat) are acum buton propriu, cu temperatura lui; ține minte ultima temperatură aleasă, ca să poți reveni la
+  ea după Confort, Plecat sau Program.
+
 ## 0.35.1
 - **Apartamente: se vede modul activ.** Deasupra butoanelor apare „Acum: Program / Confort / Plecat / Oprit /
   Manual”, cu temperatura sau următoarea schimbare; butonul modului activ e evidențiat mai clar. Manual (temperatură

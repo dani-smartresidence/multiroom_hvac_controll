@@ -42,7 +42,8 @@ DEFAULT_FROST = 7.0
 DEFAULT_PIN = "1998"
 GUARD_HYSTERESIS = 2.0  # the frost guard lets a resident's "off" take over again this much above the frost point
 ACCESS = ("on", "view", "off")
-MODES = ("program", "comfort", "away", "off")
+MODES = ("program", "manual", "comfort", "away", "off")
+DEFAULT_MANUAL = 21.0  # the Manual button's temperature until one is chosen
 TIME_RE = re.compile(r"^([01]?\d|2[0-3]):([0-5]\d)$")
 
 # Factory program of the PNI CT36 PRO: work days 07:00 22, 08:30 19, 17:00 22, 22:00 19; weekend from 08:00.
