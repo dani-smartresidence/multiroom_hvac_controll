@@ -496,8 +496,9 @@
         "Ce schimbă cineva direct pe termostat rămâne așa. " +
         (b.takeover.length ? "Aceste automatizări vor fi oprite: " + b.takeover.join(", ") + "." : ""), "Trece pe termostate")
         : mode === "blocked" ? confirmBox("Blochezi " + b.name + " pentru mentenanță?",
-        "Toate circuitele ei rămân oprite, orice ar cere evenimentele, Eco, încălzirea manuală sau oaspeții. Dacă cineva o pornește din panou " +
-        "sau din Home Assistant, add-on-ul o oprește din nou la următoarea verificare (în cel mult un minut) și te anunță. " +
+        "Toate circuitele ei rămân oprite și termostatele camerelor ei sunt oprite, orice ar cere evenimentele, Eco, încălzirea manuală sau oaspeții. " +
+        "Dacă cineva pornește centrala din panou sau un termostat de pe dispozitiv ori din Home Assistant, add-on-ul îl oprește din nou la următoarea verificare (în cel mult un minut) și te anunță. " +
+        "La deblocare, fiecare cameră revine la evenimentul sau încălzirea manuală în curs, altfel la Eco sau la setările ei. " +
         "Paginile camerelor arată mesajul de mai jos, iar oaspeții nu mai pot schimba nimic. Antiînghețul rămâne doar alertă.",
         "Blochează", { value: b.message, placeholder: MAINT_DEFAULT })
         : mode !== "active" ? Promise.resolve(true) : confirmBox(

@@ -315,7 +315,7 @@ Fiecare card din Instalație → **Centrale** are butoanele pentru unul din patr
   Încălzirea manuală, „E destul de cald” și jurnalul merg ca pe Activ. Ce schimbă cineva direct pe termostat
   rămâne așa: add-on-ul nu se mai bate cu el. Deciziile pe circuite se calculează în continuare (pentru
   afișare și pentru învățarea orelor de pornire), dar nu se trimit. Automatizările preluate sunt oprite, ca pe Activ.
-- **Blocat** (mentenanță): toate circuitele centralei rămân pe `Summer` și robinetele închise, orice ar
+- **Blocat** (mentenanță): toate circuitele centralei rămân pe `Summer`, robinetele închise și termostatele camerelor ei oprite (ca să nu ceară căldură singure), orice ar
   cere evenimentele, Eco, încălzirea manuală sau oaspeții. Dacă cineva pornește un circuit din panoul
   centralei sau din Home Assistant, add-on-ul îl oprește din nou la următoarea verificare (în cel mult un
   minut, fără așteptarea `min_switch_minutes`), scrie „Pornită din afară cât e blocată” în Modificări și
@@ -324,6 +324,9 @@ Fiecare card din Instalație → **Centrale** are butoanele pentru unul din patr
   apăsarea pe Blocat) și oaspeții nu mai pot schimba nimic. Antiînghețul rămâne doar alertă. Add-on-ul vede
   doar ce apare în Home Assistant: o pornire din panou care nu schimbă presetul circuitului în HA, sau una
   făcută cât add-on-ul sau HA sunt oprite, nu poate fi împiedicată.
+  Un termostat pornit cât centrala e blocată (de pe dispozitiv sau din HA) e oprit din nou la următoarea
+  verificare, cu notificare. La deblocare, fiecare cameră revine la evenimentul în desfășurare sau în
+  preîncălzire, la încălzirea manuală pornită, altfel la Eco sau la setările ei.
 
 Un circuit pornește pentru:
 
