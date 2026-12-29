@@ -112,6 +112,7 @@ class Portal(ApartmentsMixin):
         self.heat_causes = DefaultsStore(paths.heat_causes)  # {room: why it heats now, see _track_heat_causes}
         self._running_events: dict[tuple, dict] = {}  # (room, start, summary) -> event, while it heats
         self._blocked_closed: set[str] = set()  # circuits of blocked boilers seen closed (opening again = from outside)
+        self._blocked_off: set[str] = set()  # rooms of blocked boilers whose thermostat was seen off (on again = from outside)
         self._event_targets: dict[tuple, float] = {}
         self._missing_events: dict[tuple, datetime] = {}  # running events missing from their calendar, since when  # (room, start, summary) -> target set on the thermostat
         self.topology = Topology(paths.topology)
@@ -420,6 +421,8 @@ class Portal(ApartmentsMixin):
                 continue
             for c in boiler.circuits:
                 self._blocked_closed.discard(c)
+                for l in self.topology.rooms_on_circuit(c):
+                    self._blocked_off.discard(l.room_id)
             if (active or thermostats) and back_on:
                 # The watchdog or someone else turned a taken-over automation back on: never fight it.
                 self.control.set_boiler(boiler.id, "shadow")
@@ -493,12 +496,66 @@ class Portal(ApartmentsMixin):
             for l in self.topology.rooms_on_circuit(circuit):
                 if l.valve and (self.states.get(l.valve) or {}).get("state") == "on":
                     await self._command(l.valve, "switch", "turn_off", {}, d, now)
+                await self._blocked_thermostat(boiler, l.room_id, now)
                 cur = self.heat_causes.remove(l.room_id)
                 if cur:
                     done = {k: cur.get(k) for k in ("cause", "summary", "name", "by", "since") if cur.get(k) is not None}
                     self.audit.write(room=l.room_id, action="heat_stop", client="controller", reason="blocked", **done)
             self._preheat.pop(circuit, None)
             self.decisions[circuit] = d
+
+    async def _blocked_thermostat(self, boiler: Boiler, room_id: str, now: int) -> None:
+        """Blocked boiler: the room's thermostat stays off, so it does not ask the boiler for heat. A thermostat
+        found on after it was off was switched on from elsewhere (the device, HA): off again, logged, notified."""
+        room = self.rooms.get(room_id)
+        if room is None or not room.climate:
+            return
+        st = self.states.get(room.climate) or {}
+        if st.get("state") in (None, "unavailable", "unknown"):
+            return
+        if st.get("state") == "off":
+            self._blocked_off.add(room_id)
+            return
+        if "off" not in modes_of(st.get("attributes") or {}):
+            return
+        if room_id in self._blocked_off:
+            self._blocked_off.discard(room_id)
+            self.audit.write(room=room_id, action="blocked_thermostat_on", client="controller", entity=room.climate)
+            await self._notify(f"blocked_thermo_{room_id}", f"{room.name}: termostat pornit deși centrala e blocată",
+                               f"Termostatul din {room.name} a fost pornit cât timp {boiler.name} e blocată pentru "
+                               "mentenanță. L-am oprit din nou.", cooldown_s=1800, now=now)
+        try:
+            await self.ha.call_service("climate", "set_hvac_mode", {"hvac_mode": "off"}, entity_id=room.climate)
+            self.audit.write(room=room_id, action="heating_off", reason="blocked", client="controller")
+        except HAError as err:
+            _LOGGER.warning("Cannot switch %s off: %s", room.climate, err)
+
+    def room_blocked(self, room_id: str) -> bool:
+        link = self.topology.link(room_id)
+        return bool(link and link.boiler and self.control.boiler(link.boiler)["mode"] == "blocked")
+
+    async def _unblocked(self, boiler_id: str) -> None:
+        """A boiler leaves maintenance: each room's thermostat goes back to what runs there now (its event's
+        target, its manual heating) or to its Eco / after-event settings."""
+        now = datetime.now(self.tz)
+        for link in [l for l in self.topology.links.values() if l.boiler == boiler_id]:
+            room = self.rooms.get(link.room_id)
+            self._blocked_off.discard(link.room_id)
+            if room is None or not room.climate:
+                continue
+            try:
+                hold = self.holds.active(room.id)
+                ev = self._event_running(room.id, now)
+                if hold:
+                    await self._apply_on(room, hold["target"])
+                elif ev and not self.pause_for(room.id, now):
+                    for key in [k for k in self._event_targets if k[0] == room.id]:
+                        del self._event_targets[key]  # set again by the next event check
+                else:
+                    await self._restore(room, "unblocked")
+            except HAError as err:
+                _LOGGER.warning("Cannot restore %s after maintenance: %s", room.climate, err)
+        await self._process_event_starts(now)
 
     def maintenance(self, room_id: str) -> dict | None:
         """The room's boiler is blocked for maintenance: its message (empty = the page's default text)."""
@@ -876,6 +933,8 @@ class Portal(ApartmentsMixin):
                              takeover=after["takeover"])
         if after["message"] != before["message"]:
             self.audit.write(room=boiler_id, action="maintenance_message", client=client, old=before["message"], new=after["message"])
+        if before["mode"] == "blocked" and after["mode"] != "blocked":
+            await self._unblocked(boiler_id)
         if after["mode"] != before["mode"] or after["message"] != before["message"]:
             for link in self.topology.links.values():
                 if link.boiler == boiler_id and link.room_id in self.rooms:
@@ -1539,7 +1598,10 @@ class Portal(ApartmentsMixin):
 
     async def _apply_on(self, room: Room, target: float | None, step: float | None = None) -> float | None:
         """Switch heating on: heat mode if off, the Încălzire preset (home) when the thermostat has it,
-        and the temperature if one was chosen (None = the preset's own temperature)."""
+        and the temperature if one was chosen (None = the preset's own temperature). Nothing while the room's
+        boiler is blocked for maintenance."""
+        if self.room_blocked(room.id):
+            return None
         st = self.states.get(room.climate or "") or {}
         attrs = st.get("attributes") or {}
         mode = self._heat_mode(room)
@@ -1564,6 +1626,8 @@ class Portal(ApartmentsMixin):
         return target
 
     async def _apply_off(self, room: Room, reason: str) -> None:
+        if self.room_blocked(room.id):
+            return  # the thermostat is already off for maintenance
         now = datetime.now(self.tz)
         if self._event_running(room.id, now):
             self.audit.write(room=room.id, action="hold_end_kept_for_event", client="timer")
@@ -1617,7 +1681,10 @@ class Portal(ApartmentsMixin):
 
     async def _restore(self, room: Room, reason: str) -> None:
         """Back to the room's admin-page settings; without any, off or setback per the options.
-        In thermostats mode a room with an Eco temperature goes back to that instead."""
+        In thermostats mode a room with an Eco temperature goes back to that instead. Nothing while the
+        room's boiler is blocked: its thermostat stays off until the boiler is unblocked."""
+        if self.room_blocked(room.id):
+            return
         if await self._apply_eco(room, reason):
             return
         st = self.states.get(room.climate or "") or {}

@@ -1310,3 +1310,38 @@ async def test_thermostats_mode_sets_room_thermostats_and_leaves_circuits_alone(
     await asyncio.sleep(0.1)
     await portal.log_tick()
     assert portal.control.boiler("sala_plen")["mode"] == "shadow"
+
+
+async def test_blocked_boiler_turns_room_thermostats_off_and_back(env):
+    # Thermostats ask the boiler for heat themselves, so maintenance turns them off (and keeps them off).
+    fake, portal, _, admin = env
+    await admin.post("/api/plant/rooms/camera_204", json={"circuit": "climate.sala_plen1", "temperature": "sensor.camera_101_temperature"})
+    await admin.post("/api/plant/rooms/camera_101", json={"circuit": "climate.sala_plen1", "category": "event"})
+    await admin.post("/api/control/boilers/sala_plen", json={"mode": "thermostats"})
+    await admin.post("/api/rooms/camera_101/maintain", json={"temperature": 17.5})
+    await asyncio.sleep(0.1)
+    await admin.post("/api/control/boilers/sala_plen", json={"mode": "blocked", "message": "Revizie"})
+    await portal.log_tick()
+    await asyncio.sleep(0.2)
+    assert fake.states["climate.camera_204"]["state"] == "off" and fake.states["climate.camera_101_trv"]["state"] == "off"
+    await portal.log_tick()  # seen off
+    # Switched on from the device: off again, logged and notified.
+    await fake.set_state("climate.camera_204", "heat", fake.states["climate.camera_204"]["attributes"])
+    await asyncio.sleep(0.1)
+    n_before = len(fake.notifications)
+    await portal.log_tick()
+    await asyncio.sleep(0.2)
+    assert fake.states["climate.camera_204"]["state"] == "off"
+    assert any(a["action"] == "blocked_thermostat_on" for a in portal.audit.tail(20, "camera_204"))
+    assert len(fake.notifications) > n_before
+    # Manual heating from the admin page does not switch a blocked room's thermostat on.
+    await admin.post("/api/rooms/camera_101/hold", json={"action": "start", "minutes": 60, "temperature": 22})
+    await asyncio.sleep(0.1)
+    assert fake.states["climate.camera_101_trv"]["state"] == "off"
+    await admin.post("/api/rooms/camera_101/hold", json={"action": "stop"})
+    # Unblocked: camera_204's preheating event gets its target, camera_101 its Eco.
+    await admin.post("/api/control/boilers/sala_plen", json={"mode": "thermostats"})
+    await asyncio.sleep(0.2)
+    assert fake.states["climate.camera_204"]["state"] == "heat" and fake.states["climate.camera_204"]["attributes"]["temperature"] == 22
+    st = fake.states["climate.camera_101_trv"]
+    assert st["state"] == "heat" and st["attributes"]["temperature"] == 17.5

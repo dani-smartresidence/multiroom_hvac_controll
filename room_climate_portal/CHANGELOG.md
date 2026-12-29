@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.35.0
+- **Blocat oprește și termostatele camerelor.** Cum termostatele ESPHome cer singure căldură de la centrală, pe
+  Blocat add-on-ul le oprește pe toate cele ale centralei, iar un termostat pornit între timp (de pe dispozitiv
+  sau din HA) e oprit din nou în cel mult un minut, cu notificare și rând în Modificări. Evenimentele, Eco și
+  încălzirea manuală nu le mai pornesc cât centrala e blocată.
+- **La deblocare** fiecare cameră revine la evenimentul în curs (sau în preîncălzire), la încălzirea manuală
+  pornită, altfel la Eco sau la setările ei.
+
 ## 0.34.0
 - **Mod nou de centrală: Termostate.** Pentru camerele în care termostatul ESPHome își comandă singur releul și
   cere căldură de la centrală, add-on-ul nu mai comută circuitele și robinetele: setează doar termostatul fiecărei

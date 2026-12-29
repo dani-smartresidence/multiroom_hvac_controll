@@ -937,6 +937,7 @@
       case "heat_stop": return "<b>S-a oprit încălzirea</b> (" + esc(causeText(a)) + (a.since ? ", a mers " + esc(span(a.since, a.ts)) : "") + ")" +
         (a.reason === "paused" ? " · destul de cald" : "") + (a.shadow ? " · simulare" : "");
       case "guest_preset": return "Pagina camerei: " + (a.new === "eco" || /eco|away/i.test(a.new || "") ? "Eco" : "Încălzire") + " (preset " + esc(presetLabel(a.new || "none")) + ")";
+      case "blocked_thermostat_on": return "<b>Termostat pornit din afară cât centrala e blocată</b>: " + esc(a.entity) + " oprit din nou";
       case "blocked_override": return "<b>Pornită din afară cât e blocată</b> (panou sau Home Assistant): " + esc(a.entity) + " oprit din nou";
       case "maintenance_message": return "Mesaj de mentenanță: " + esc(a.new || "textul implicit");
       case "event_on": return "Termostat la " + num(a.new) + " °C pentru " + esc(a.summary || "eveniment");
