@@ -12,7 +12,7 @@ from .apartment_portal import ApartmentsMixin
 from .audit import AuditLog, actor_fields
 from .config import Options, Paths
 from .controller import (
-    CLOSED_PRESET, COMMANDING, HEARTBEAT_ENTITY, OPEN_PRESET, PAUSE_RESUME_DROP, ControlStore, Decision, decide_circuit, event_target,
+    CLOSED_PRESET, COMMANDING, HEARTBEAT_ENTITY, THERMOSTAT_MODES, OPEN_PRESET, PAUSE_RESUME_DROP, ControlStore, Decision, decide_circuit, event_target,
     experiment_step, room_need,
 )
 from .datalog import DataLog
@@ -412,19 +412,20 @@ class Portal(ApartmentsMixin):
         by_circuit = {c["circuit"]: c["estimate"] for c in estimates["circuits"]}
         for boiler in self.topology.boilers:
             cfg = self.control.boiler(boiler.id)
-            active = cfg["mode"] == "active"
+            active = cfg["mode"] == "active"  # the add-on switches this boiler's circuits and valves
+            thermostats = cfg["mode"] == "thermostats"  # the rooms' thermostats do; the add-on only sets them
             back_on = [a for a in cfg["takeover"] if (self.states.get(a) or {}).get("state") == "on"]
             if cfg["mode"] == "blocked":
                 await self._blocked_tick(boiler, cfg, back_on, now, now_dt)
                 continue
             for c in boiler.circuits:
                 self._blocked_closed.discard(c)
-            if active and back_on:
+            if (active or thermostats) and back_on:
                 # The watchdog or someone else turned a taken-over automation back on: never fight it.
                 self.control.set_boiler(boiler.id, "shadow")
-                self.audit.write(room=boiler.id, action="control_mode", client="controller", old="active", new="shadow",
+                self.audit.write(room=boiler.id, action="control_mode", client="controller", old=cfg["mode"], new="shadow",
                                  takeover=cfg["takeover"], reason="automation_on", detail=", ".join(back_on))
-                active = False
+                active = thermostats = False
             for circuit in boiler.circuits:
                 st = self.states.get(circuit)
                 attrs = (st or {}).get("attributes") or {}
@@ -457,7 +458,7 @@ class Portal(ApartmentsMixin):
                         if (self.states[l.valve].get("state") == "on") != want:
                             await self._command(l.valve, "switch", "turn_on" if want else "turn_off", {}, d, now)
                 self.decisions[circuit] = d
-                self._track_heat_causes(needs, d, active, now_dt)
+                self._track_heat_causes(needs, d, active or thermostats, now_dt)
         await self._heartbeat(now)
 
     async def _blocked_tick(self, boiler: Boiler, cfg: dict, back_on: list[str], now: int, now_dt: datetime) -> None:
@@ -834,12 +835,14 @@ class Portal(ApartmentsMixin):
 
     async def _heartbeat(self, now: int) -> None:
         active = [b.id for b in self.topology.boilers if self.control.boiler(b.id)["mode"] == "active"]
+        thermo = [b.id for b in self.topology.boilers if self.control.boiler(b.id)["mode"] == "thermostats"]
         try:
             await self.ha.set_state(
                 HEARTBEAT_ENTITY,
                 datetime.fromtimestamp(now, self.tz).isoformat(),
                 {"device_class": "timestamp", "friendly_name": "Semnal de funcționare controler încălzire", "icon": "mdi:heart-pulse",
                  "active_boilers": active,
+                 "thermostat_boilers": thermo,
                  "blocked_boilers": [b.id for b in self.topology.boilers if self.control.boiler(b.id)["mode"] == "blocked"],
                  "takeover_automations": sorted({a for b in self.topology.boilers for a in self.control.boiler(b.id)["takeover"]
                                                  if self.control.boiler(b.id)["mode"] in COMMANDING})},
@@ -1565,6 +1568,8 @@ class Portal(ApartmentsMixin):
         if self._event_running(room.id, now):
             self.audit.write(room=room.id, action="hold_end_kept_for_event", client="timer")
             return
+        if await self._apply_eco(room, reason):  # thermostats mode: the room's own Eco temperature
+            return
         eco = self.options.guest_preset_eco
         attrs = (self.states.get(room.climate or "") or {}).get("attributes") or {}
         if self.options.manual_end == "eco" and eco in (attrs.get("preset_modes") or []):
@@ -1576,8 +1581,45 @@ class Portal(ApartmentsMixin):
             return
         await self._restore(room, reason)
 
+    def thermostat_mode(self, room_id: str) -> bool:
+        """The room's boiler is in thermostats mode: the room's own thermostat heats it (see controller.py)."""
+        link = self.topology.link(room_id)
+        return bool(link and link.boiler and self.control.boiler(link.boiler)["mode"] == "thermostats")
+
+    async def _apply_eco(self, room: Room, reason: str) -> bool:
+        """Thermostats mode: between events the room's thermostat holds its Eco temperature, if it has one."""
+        eco = self.maintain_temp(room.id)
+        link = self.topology.link(room.id)
+        if eco is None or not room.climate or not self.thermostat_mode(room.id) or (link and link.category == "none"):
+            return False
+        st = self.states.get(room.climate) or {}
+        if st.get("state") in (None, "unavailable", "unknown"):
+            return False
+        mode = next((m for m in ("heat", "heat_cool", "auto") if m in modes_of(st.get("attributes") or {})), None)
+        if mode is None:
+            return False
+        temp = clamp_setpoint(room, eco, st.get("attributes") or {}, FINE_STEP)
+        await self.ha.call_service("climate", "set_temperature", {"hvac_mode": mode, "temperature": temp}, entity_id=room.climate)
+        self.audit.write(room=room.id, action="restore_eco", new=temp, reason=reason, client="timer")
+        return True
+
+    async def apply_eco_now(self, room_id: str) -> None:
+        """Eco just set on a room in thermostats mode: put it on the thermostat unless something else runs there."""
+        room = self.rooms.get(room_id)
+        now = datetime.now(self.tz)
+        if room is None or self.holds.active(room_id) or self.pause_for(room_id, now) or self._event_running(room_id, now):
+            return
+        try:
+            if await self._apply_eco(room, "eco_set"):
+                self.broadcast(room_id, {"type": "room", "room": self.snapshot(room_id)})
+        except HAError as err:
+            _LOGGER.warning("Cannot set Eco on %s: %s", room.climate, err)
+
     async def _restore(self, room: Room, reason: str) -> None:
-        """Back to the room's admin-page settings; without any, off or setback per the options."""
+        """Back to the room's admin-page settings; without any, off or setback per the options.
+        In thermostats mode a room with an Eco temperature goes back to that instead."""
+        if await self._apply_eco(room, reason):
+            return
         st = self.states.get(room.climate or "") or {}
         default = self.defaults.get(room.id)
         if default and default.get("hvac_mode") in modes_of(st.get("attributes") or {}):
@@ -1768,14 +1810,15 @@ class Portal(ApartmentsMixin):
             await self._process_event_ends(now)
 
     async def _process_event_starts(self, now: datetime) -> None:
-        """Boilers in active mode: when an event's preheat starts, its room thermostat goes to the event's
-        target (Încălzire preset where there is one), so the room page and the admin page show what the
-        boiler is heating for. Done once per event (again if its target changes); manual heating wins."""
+        """Boilers in active or thermostats mode: when an event's preheat starts, its room thermostat goes to
+        the event's target (Încălzire preset where there is one). In active mode that shows what the boiler is
+        heating for; in thermostats mode it is what makes the room heat. Done once per event (again if its
+        target changes); manual heating wins."""
         for room_id, room in self.rooms.items():
             link = self.topology.link(room_id)
             if not room.climate or not link or link.category != "event" or not link.boiler:
                 continue
-            if self.control.boiler(link.boiler)["mode"] != "active" or self.holds.active(room_id) or self.pause_for(room_id, now):
+            if self.control.boiler(link.boiler)["mode"] not in THERMOSTAT_MODES or self.holds.active(room_id) or self.pause_for(room_id, now):
                 continue
             ev = self._event_running(room_id, now)
             if ev is None:

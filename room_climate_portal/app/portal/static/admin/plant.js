@@ -166,6 +166,10 @@
   // One status per boiler: kind, a title and why.
   function boilerState(info) {
     var b = info.b, active = b.mode === "active", now = Date.now() / 1000;
+    if (b.mode === "thermostats") {
+      return { k: info.open ? "heat" : "idle", title: info.open ? "Pornită de termostatele camerelor" : "Oprită",
+        why: "Termostatul fiecărei camere pornește centrala. Add-on-ul setează doar ținta termostatelor pentru evenimente, Eco și încălzirea manuală." };
+    }
     if (b.mode === "blocked") {
       return { k: info.open ? "issue" : "off", title: info.open ? "Blocată · pornită din afară, se oprește" : "Blocată · mentenanță",
         why: b.message || "Toate circuitele rămân oprite, orice ar cere camerele." };
@@ -196,7 +200,7 @@
       '<div class="tl-axis"><span>acum</span><span>+12 h</span><span>+24 h</span></div>';
   }
   function modeButtons(b) {
-    return '<span class="seg mode-seg" role="group" aria-label="Mod de comandă">' + [["shadow", "Simulare", ""], ["active", "Activ", " act"], ["blocked", "Blocat", " blk"]].map(function (m) {
+    return '<span class="seg mode-seg" role="group" aria-label="Mod de comandă">' + [["shadow", "Simulare", ""], ["active", "Activ", " act"], ["thermostats", "Termostate", " act"], ["blocked", "Blocat", " blk"]].map(function (m) {
       var on = b.mode === m[0];
       return '<button type="button" data-mode="' + m[0] + '"' + (on ? ' class="on' + m[2] + '"' : "") + ' aria-pressed="' + on + '">' + m[1] + "</button>";
     }).join("") + "</span>";
@@ -337,7 +341,7 @@
       '<button type="button" class="small primary" data-save-message>Salvează</button></div></div>';
     return maint + '<div class="bcol"><h3 class="plbl">Ce face acum</h3>' + circ + "</div>" +
       '<div class="bcol"><h3 class="plbl">Automatizări preluate</h3><p class="small">' + take + "</p>" +
-      '<p class="muted small">Pe Activ, add-on-ul le oprește pe acestea; blueprint-ul watchdog le repornește dacă add-on-ul se oprește.</p>' +
+      '<p class="muted small">Pe Activ, Termostate sau Blocat, add-on-ul le oprește pe acestea; blueprint-ul watchdog le repornește dacă add-on-ul se oprește.</p>' +
       "<details" + (CTL_OPEN[b.id] ? " open" : "") + '><summary>Alege automatizările</summary><input type="search" class="auto-q" placeholder="Filtrează automatizările" aria-label="Filtrează automatizările">' +
       '<div class="autos">' + boxes + '</div><button type="button" class="small primary" data-save-takeover>Salvează</button></details></div>';
   }
@@ -370,8 +374,9 @@
     ["boilers", "rooms", "settings"].forEach(function (t) { $("#ptab-" + t).hidden = t !== PTAB; });
     var act = CONTROL.boilers.filter(function (b) { return b.mode === "active"; }).length;
     var blk = CONTROL.boilers.filter(function (b) { return b.mode === "blocked"; }).length;
+    var thr = CONTROL.boilers.filter(function (b) { return b.mode === "thermostats"; }).length;
     var open = PLANT.boilers.reduce(function (n, b) { return n + b.circuits.filter(function (c) { return c.open; }).length; }, 0);
-    Live.html($("#plant-sum"), "<b>" + act + "</b> pe Activ · <b>" + (CONTROL.boilers.length - act - blk) + "</b> pe Simulare" + (blk ? " · <b>" + blk + "</b> blocate" : "") + " · <b>" + open + "</b> " +
+    Live.html($("#plant-sum"), "<b>" + act + "</b> pe Activ · " + (thr ? "<b>" + thr + "</b> pe termostate · " : "") + "<b>" + (CONTROL.boilers.length - act - blk - thr) + "</b> pe Simulare" + (blk ? " · <b>" + blk + "</b> blocate" : "") + " · <b>" + open + "</b> " +
       (open === 1 ? "circuit pornit" : "circuite pornite") + " · afară " + (EST.outdoor == null ? "necunoscut" : num(EST.outdoor) + " °C") +
       (EST.forecast ? " · cu prognoză" : ""));
     var s = CONTROL.settings;
@@ -485,7 +490,12 @@
     if (modeBtn) {
       var mode = modeBtn.getAttribute("data-mode");
       if (mode === b.mode) return;
-      var ask = mode === "blocked" ? confirmBox("Blochezi " + b.name + " pentru mentenanță?",
+      var ask = mode === "thermostats" ? confirmBox("Trec camerele " + b.name + " pe termostatele lor?",
+        "Add-on-ul nu mai comută circuitele și robinetele acestei centrale: termostatul fiecărei camere își comandă releul și cere căldură de la centrală. " +
+        "Add-on-ul setează doar ținta termostatelor: ținta evenimentului de la ora de preîncălzire, apoi Eco-ul camerei (sau setările ei de după evenimente). " +
+        "Ce schimbă cineva direct pe termostat rămâne așa. " +
+        (b.takeover.length ? "Aceste automatizări vor fi oprite: " + b.takeover.join(", ") + "." : ""), "Trece pe termostate")
+        : mode === "blocked" ? confirmBox("Blochezi " + b.name + " pentru mentenanță?",
         "Toate circuitele ei rămân oprite, orice ar cere evenimentele, Eco, încălzirea manuală sau oaspeții. Dacă cineva o pornește din panou " +
         "sau din Home Assistant, add-on-ul o oprește din nou la următoarea verificare (în cel mult un minut) și te anunță. " +
         "Paginile camerelor arată mesajul de mai jos, iar oaspeții nu mai pot schimba nimic. Antiînghețul rămâne doar alertă.",
@@ -499,7 +509,8 @@
         var body = { mode: mode };
         if (mode === "blocked") body.message = yes;
         post("api/control/boilers/" + encodeURIComponent(id), body).then(function () {
-          flash(b.name + ": " + (mode === "active" ? "add-on-ul comandă acum circuitul" : mode === "blocked" ? "blocată, circuitele rămân oprite" : "simulare, nu se comută nimic"));
+          flash(b.name + ": " + (mode === "active" ? "add-on-ul comandă acum circuitul" : mode === "thermostats" ? "termostatele camerelor comandă centrala" :
+            mode === "blocked" ? "blocată, circuitele rămân oprite" : "simulare, nu se comută nimic"));
           loadControl(id);
         }).catch(function (e) { flash(e.message); });
       });

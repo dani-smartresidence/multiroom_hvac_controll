@@ -526,7 +526,7 @@ svg.chart{width:100%;max-width:760px;height:auto;display:block}
   body.boiler-open{overflow:hidden}
   .bd-head{position:sticky;top:0;z-index:2;background:var(--bg);padding:8px}
   .bd-top{display:flex;flex-direction:column;gap:12px;padding:16px}
-  .bd-top .mode-seg{display:grid;grid-template-columns:1fr 1fr 1fr}
+  .bd-top .mode-seg{display:grid;grid-template-columns:1fr 1fr}
   .bd-top .mode-seg button{padding:12px}
   .bd-tabs{display:grid;position:sticky;top:61px;z-index:1;margin:0 16px}
   .bd-cols{display:block;padding:0 16px}

@@ -301,12 +301,20 @@ temperatura camerei la începutul evenimentului și când a ajuns camera la țin
 
 ## 11. Comanda încălzirii (comutarea circuitelor)
 
-Fiecare card din Instalație → **Centrale** are butoanele pentru unul din trei moduri:
+Fiecare card din Instalație → **Centrale** are butoanele pentru unul din patru moduri:
 
 - **Simulare** (implicit): add-on-ul decide în fiecare minut ce ar face cu circuitul și arată decizia
   („Ar porni: preîncălzire pentru Sala Mare”). Nu se trimite nimic la HA.
 - **Activ**: add-on-ul comută circuitul (presetul `Winter` ca să pornească, `Summer` ca să oprească) și
   robinetele (switch-urile) camerelor de pe el.
+- **Termostate**: pentru camerele în care termostatul (ESPHome) își comandă singur releul și cere căldură de
+  la centrală. Add-on-ul nu mai comută circuitele și robinetele acestei centrale, ci setează doar termostatul
+  fiecărei camere: ținta evenimentului de la ora de preîncălzire a camerei (fixă sau estimată), apoi, după
+  eveniment sau după încălzirea manuală, **Eco**-ul camerei, dacă are unul (altfel setările ei de după
+  evenimente). Când setezi Eco pe o cameră, se aplică imediat pe termostat dacă nu rulează nimic în ea.
+  Încălzirea manuală, „E destul de cald” și jurnalul merg ca pe Activ. Ce schimbă cineva direct pe termostat
+  rămâne așa: add-on-ul nu se mai bate cu el. Deciziile pe circuite se calculează în continuare (pentru
+  afișare și pentru învățarea orelor de pornire), dar nu se trimit. Automatizările preluate sunt oprite, ca pe Activ.
 - **Blocat** (mentenanță): toate circuitele centralei rămân pe `Summer` și robinetele închise, orice ar
   cere evenimentele, Eco, încălzirea manuală sau oaspeții. Dacă cineva pornește un circuit din panoul
   centralei sau din Home Assistant, add-on-ul îl oprește din nou la următoarea verificare (în cel mult un

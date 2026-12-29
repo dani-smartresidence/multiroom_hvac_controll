@@ -1,6 +1,6 @@
 """Switching the boiler circuits: open (preset Winter) when a room needs heat, close (Summer) otherwise.
 
-Every boiler is in one of three modes, chosen on the admin page:
+Every boiler is in one of four modes, chosen on the admin page:
 
 * shadow (default): decisions are computed and shown, nothing is sent to HA;
 * active: decisions are sent. Switching a boiler to active turns off the HA automations listed as its
@@ -8,6 +8,11 @@ Every boiler is in one of three modes, chosen on the admin page:
 * blocked (maintenance): every circuit is kept closed whatever the rooms ask for, a circuit opened from
   elsewhere (the boiler panel, HA) is closed again at the next tick, and the room pages show the boiler's
   maintenance message instead of their controls. Takeover automations are off, as in active.
+* thermostats: each room's thermostat (ESPHome) switches its own relay and asks the boiler for heat itself,
+  so the add-on sends nothing to circuits or valves. It only sets each room's thermostat: the event's
+  target from the room's preheat start, then the room's Eco temperature (else its after-event settings);
+  manual heating and "warm enough" work as in active. Changes made on a thermostat are left alone.
+  Decisions are still computed and shown, and takeover automations are off, as in active.
 
 Once a minute each circuit is decided from its rooms:
 
@@ -45,8 +50,9 @@ from .topology import RoomLink
 
 OPEN_PRESET = "Winter"
 CLOSED_PRESET = "Summer"
-MODES = ("shadow", "active", "blocked")
-COMMANDING = ("active", "blocked")  # modes in which the add-on sends commands (and takes over automations)
+MODES = ("shadow", "active", "blocked", "thermostats")
+COMMANDING = ("active", "blocked", "thermostats")  # modes in which the add-on acts (and takes over automations)
+THERMOSTAT_MODES = ("active", "thermostats")  # modes in which the add-on sets room thermostats for events
 HEARTBEAT_ENTITY = "sensor.heating_controller_heartbeat"
 PAUSE_RESUME_DROP = 2.0  # °C under the event's target at which a paused room heats again
 
@@ -212,7 +218,7 @@ class ControlStore:
         b = self.boiler(boiler_id)
         if mode is not None:
             if mode not in MODES:
-                raise ValueError("Mod necunoscut: alege Simulare, Activ sau Blocat")
+                raise ValueError("Mod necunoscut: alege Simulare, Activ, Termostate sau Blocat")
             b["mode"] = mode
         if message is not None:
             b["message"] = " ".join(str(message).split())[:300]

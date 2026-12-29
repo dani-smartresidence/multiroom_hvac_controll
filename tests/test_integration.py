@@ -1257,3 +1257,56 @@ async def test_linked_heating_follows_the_source_event(env):
     # No rule any more.
     row = await (await admin.post("/api/rooms/camera_204/linked", json={"match": "", "rooms": []})).json()
     assert row["linked"] == {"match": "", "rooms": [], "events": []}
+
+
+async def test_thermostats_mode_sets_room_thermostats_and_leaves_circuits_alone(env):
+    # Every room's ESPHome thermostat switches its relay and asks the boiler for heat by itself: the add-on only
+    # sets the thermostats (event target from the preheat start, then Eco), never circuits or valves.
+    fake, portal, _, admin = env
+    await admin.post("/api/plant/rooms/camera_204", json={"circuit": "climate.sala_plen1", "temperature": "sensor.camera_101_temperature",
+                                                          "valve": "switch.camera_101_relay"})
+    await admin.post("/api/plant/rooms/camera_101", json={"circuit": "climate.sala_plen1", "category": "event"})
+    await admin.post("/api/rooms/camera_204/temperature", json={"temperature": 16})
+    r = await admin.post("/api/control/boilers/sala_plen", json={"mode": "thermostats", "takeover": ["automation.old_heating"]})
+    assert r.status == 200
+    await asyncio.sleep(0.1)
+    assert fake.states["automation.old_heating"]["state"] == "off"  # taken over, as in active
+    preset_before = fake.states["climate.sala_plen1"]["attributes"]["preset_mode"]
+    await fake.set_state("switch.camera_101_relay", "on", {})  # the thermostat opened its relay
+    await asyncio.sleep(0.1)
+    fake.service_calls.clear()
+    await portal.log_tick()
+    await asyncio.sleep(0.2)
+    sent = [(c["domain"], c["service"], (c.get("target") or {}).get("entity_id")) for c in fake.service_calls]
+    assert not [s for s in sent if s[2] in ("climate.sala_plen1", "switch.camera_101_relay")], sent
+    assert fake.states["climate.sala_plen1"]["attributes"]["preset_mode"] == preset_before
+    assert fake.states["switch.camera_101_relay"]["state"] == "on"  # not closed by the add-on
+    hb = fake.published["sensor.heating_controller_heartbeat"]["attributes"]
+    assert hb["thermostat_boilers"] == ["sala_plen"] and hb["active_boilers"] == [] and hb["takeover_automations"] == ["automation.old_heating"]
+
+    # camera_204's event is preheating: its thermostat gets the event's target.
+    await portal.process_holds()
+    await asyncio.sleep(0.1)
+    assert fake.states["climate.camera_204"]["attributes"]["temperature"] == 22
+
+    # Eco on camera_101 (nothing running there): put on its thermostat at once.
+    row = await (await admin.post("/api/rooms/camera_101/maintain", json={"temperature": 17.5})).json()
+    assert row["maintain_temp"] == 17.5
+    await asyncio.sleep(0.1)
+    st = fake.states["climate.camera_101_trv"]
+    assert st["state"] == "heat" and st["attributes"]["temperature"] == 17.5
+    # Manual heating, then stopped: back to Eco, not the away preset.
+    await admin.post("/api/rooms/camera_101/hold", json={"action": "start", "minutes": 60, "temperature": 21})
+    await asyncio.sleep(0.1)
+    assert fake.states["climate.camera_101_trv"]["attributes"]["temperature"] == 21
+    await admin.post("/api/rooms/camera_101/hold", json={"action": "stop"})
+    await asyncio.sleep(0.1)
+    st = fake.states["climate.camera_101_trv"]
+    assert st["attributes"]["temperature"] == 17.5 and st["attributes"]["preset_mode"] != "away"
+    assert any(a["action"] == "restore_eco" for a in portal.audit.tail(10, "camera_101"))
+
+    # A taken-over automation turned back on (watchdog): back to shadow, as in active.
+    await fake.set_state("automation.old_heating", "on", {"friendly_name": "Old heating"})
+    await asyncio.sleep(0.1)
+    await portal.log_tick()
+    assert portal.control.boiler("sala_plen")["mode"] == "shadow"
