@@ -1161,8 +1161,8 @@
       var capId = cap.getAttribute("data-caption"), capRoom = roomById(capId);
       return dialog({
         title: "Text la printare pentru " + (capRoom ? capRoom.name : capId),
-        text: "Apare sub codul QR al camerei pe foaia printată (maxim 80 de caractere). Lasă gol ca să folosești textul comun.",
-        input: true, text_input: true, maxLength: 80, placeholder: "ex. Scanează- Termostat",
+        text: "Apare sub codul QR, după codul camerei: „P01 - Termostat” (maxim 80 de caractere; pe autocolant încap ~20). Lasă gol ca să folosești textul comun.",
+        input: true, text_input: true, maxLength: 80, placeholder: "ex. Termostat",
         value: capRoom && capRoom.own_caption ? capRoom.print_caption : "",
         okLabel: "Salvează",
         onOk: function (v) { return postJson("api/rooms/" + encodeURIComponent(capId) + "/caption", { caption: v === "" ? null : v }); }
@@ -1205,8 +1205,8 @@
     var cur = ROOMS.filter(function (r) { return !r.own_caption; })[0];
     dialog({
       title: "Text la printare pentru toate camerele",
-      text: "Apare sub codul QR al fiecărei camere pe foaia printată (maxim 80 de caractere). Înlocuiește textele setate pe camere. Lasă gol ca să revii la „Scanează- Termostat”.",
-      input: true, text_input: true, maxLength: 80, placeholder: "Scanează- Termostat",
+      text: "Apare sub codul QR, după codul camerei: „P01 - Termostat” (maxim 80 de caractere; pe autocolantul de 30 mm încap ~20). Înlocuiește textele setate pe camere. Lasă gol ca să revii la „Termostat”.",
+      input: true, text_input: true, maxLength: 80, placeholder: "Termostat",
       value: cur ? cur.print_caption : "",
       okLabel: "Aplică la toate camerele",
       onOk: function (v) { return postJson("api/caption_all", { caption: v === "" ? null : v }); }

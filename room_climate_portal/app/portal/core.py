@@ -44,7 +44,7 @@ REASON_RO = {"preheat": "preîncălzire", "event": "eveniment", "event_no_sensor
              "coast": "oprire anticipată"}
 MAX_LEAD_MINUTES = 600
 DEFAULT_LEAD_MINUTES = 120
-DEFAULT_PRINT_CAPTION = "Scanează- Termostat"
+DEFAULT_PRINT_CAPTION = "Termostat"  # printed after the room code: "P01 - Termostat"
 MAX_CAPTION_LEN = 80
 ALL_ROOMS = "*"  # room_settings key for values that apply to every room
 REGISTRY_EVENTS = (

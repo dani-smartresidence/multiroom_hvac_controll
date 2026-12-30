@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import re
 import html
 import io
 import json
@@ -478,13 +479,28 @@ async def ingress_only(request: web.Request, handler):
     return resp
 
 
-def qr_svg(url: str, scale: int = 6) -> str:
+def sticker_label(name: str, caption: str = "Termostat") -> str:
+    """The text under a printed QR code: the room's code (what comes before " - " in its name, e.g. "P01" from
+    "P01 - Parter sala copii"; the whole name when it has none), then the caption: "P01 - Termostat"."""
+    name = str(name or "").strip()
+    m = re.match(r"(\S+?)\s*-\s", name)  # "P01 - …", "107- …"
+    code = m.group(1) if m else name
+    return f"{code} - {caption}" if caption else code
+
+
+def sticker(url: str, name: str, caption: str = "Termostat") -> str:
+    """A round 30 mm sticker: the QR code and its label (print.html)."""
+    return (f'<div class="card"><div class="qr">{qr_svg(url, 8, border=1)}</div>'
+            f'<div class="label">{html.escape(sticker_label(name, caption))}</div></div>')
+
+
+def qr_svg(url: str, scale: int = 6, border: int = 4) -> str:
     buf = io.BytesIO()
     # omitsize: a viewBox instead of fixed width/height, so the code scales to whatever size the page gives it
     # (with a fixed size, the print sheet cut the code off and phones could not read it).
     # border=4 is the quiet zone scanners expect; the white background keeps it readable in dark mode.
     segno.make(url, error="m").save(
-        buf, kind="svg", scale=scale, border=4, dark="#000", light="#fff", xmldecl=False, svgns=True, omitsize=True
+        buf, kind="svg", scale=scale, border=border, dark="#000", light="#fff", xmldecl=False, svgns=True, omitsize=True
     )
     return buf.getvalue().decode()
 
@@ -1069,12 +1085,7 @@ def build_admin_app(portal: Portal) -> web.Application:
         wanted = [a for a in (request.query.get("ids") or "").split(",") if portal.apartments.get(a)]
         cards = []
         for apt_id in wanted or portal.apartments.ids():
-            cards.append(
-                f"""<div class="card"><div class="qr">{qr_svg(portal.apt_url(apt_id), 8)}</div>
-<div class="name">{html.escape(portal.apartments.get(apt_id)["name"])}</div>
-<div class="sub">Termostatul apartamentului</div>
-<div class="hint">Scanează codul ca să reglezi încălzirea.</div></div>"""
-            )
+            cards.append(sticker(portal.apt_url(apt_id), portal.apartments.get(apt_id)["name"]))
         page = (STATIC / "admin" / "print.html").read_text(encoding="utf-8").replace("__CARDS__", "\n".join(cards))
         return web.Response(text=page, content_type="text/html")
 
@@ -1089,13 +1100,7 @@ def build_admin_app(portal: Portal) -> web.Application:
         ids = wanted or sorted(portal.rooms, key=lambda r: (portal.rooms[r].subtitle, portal.rooms[r].name))
         cards = []
         for rid in ids:
-            room = portal.rooms[rid]
-            cards.append(
-                f"""<div class="card"><div class="qr">{qr_svg(portal.room_url(rid), 8)}</div>
-<div class="name">{html.escape(room.name)}</div>
-<div class="sub">{html.escape(room.subtitle)}</div>
-<div class="hint">{html.escape(portal.print_caption(rid))}</div></div>"""
-            )
+            cards.append(sticker(portal.room_url(rid), portal.rooms[rid].name, portal.print_caption(rid)))
         page = (STATIC / "admin" / "print.html").read_text(encoding="utf-8").replace("__CARDS__", "\n".join(cards))
         return web.Response(text=page, content_type="text/html")
 
