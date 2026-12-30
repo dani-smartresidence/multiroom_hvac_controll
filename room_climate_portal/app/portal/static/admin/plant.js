@@ -584,7 +584,10 @@
     }
     return null;
   }
-  function running(r) { var c = r.circuit && circuitOf(r); return !!(c && c.circuit.open); }
+  function running(r) {
+    if (r.thermostat_heating != null) return r.thermostat_heating;  // thermostats mode: the circuit is always on
+    var c = r.circuit && circuitOf(r); return !!(c && c.circuit.open);
+  }
   var LINK_TESTS = {
     running: running,
     all: function () { return true; },
@@ -630,7 +633,7 @@
     var issues = (r.issues || []).map(function (i) { return '<span class="issue">' + esc(ISSUE[i] || i.replace(/_/g, " ")) + "</span>"; }).join(" ");
     var c = r.circuit && circuitOf(r);
     var summary = '<tr data-key="' + esc(r.room_id) + '" class="lsum' + (open ? " open" : "") + (heat ? " heating" : "") + '">' +
-      '<td class="lname"><b>' + esc(r.name) + "</b>" + (heat ? ' <span class="heat-on" title="Circuitul încălzește">●</span>' : "") +
+      '<td class="lname"><b>' + esc(r.name) + "</b>" + (heat ? ' <span class="heat-on" title="' + (r.thermostat_heating != null ? "Termostatul încălzește" : "Circuitul încălzește") + '">●</span>' : "") +
         '<div class="muted">' + esc(r.subtitle || "") + (c ? (r.subtitle ? " · " : "") + esc(c.circuit.name) : "") + "</div>" + issues + "</td>" +
       '<td class="mono">' + targetText(r) + "</td>" +
       '<td class="mono">' + (r.temp_now == null ? '<span class="muted">–</span>' : "<b" + (r.below_frost ? ' class="cold" title="Sub antiîngheț"' : "") + ">" + num(r.temp_now) + " °C</b>") + "</td>" +

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.35.3
+- **Pe modul Termostate, „încălzește” vine de la termostat.** Circuitul centralei stă mereu pe Winter, așa că
+  nu mai spune nimic despre o cameră: o cameră apare că se încălzește doar când termostatul ei raportează
+  încălzire (sau, dacă nu raportează, când releul ei e pornit). La fel în Camere, în „încălzesc acum”, în
+  Instalație și în jurnal.
+
 ## 0.35.2
 - **Apartamente: buton Manual.** Modul manual al termostatului (temperatură fixă, reglată cu − / + sau pe
   termostat) are acum buton propriu, cu temperatura lui; ține minte ultima temperatură aleasă, ca să poți reveni la
