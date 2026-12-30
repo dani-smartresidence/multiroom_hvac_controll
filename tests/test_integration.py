@@ -1345,3 +1345,21 @@ async def test_blocked_boiler_turns_room_thermostats_off_and_back(env):
     assert fake.states["climate.camera_204"]["state"] == "heat" and fake.states["climate.camera_204"]["attributes"]["temperature"] == 22
     st = fake.states["climate.camera_101_trv"]
     assert st["state"] == "heat" and st["attributes"]["temperature"] == 17.5
+
+
+async def test_thermostats_mode_heating_status_comes_from_the_thermostat(env):
+    # The boiler's circuit stays on Winter all the time: a room heats only when its thermostat says so.
+    fake, portal, _, admin = env
+    await admin.post("/api/plant/rooms/camera_204", json={"circuit": "climate.sala_plen1", "temperature": "sensor.camera_101_temperature"})
+    await admin.post("/api/control/boilers/sala_plen", json={"mode": "thermostats"})
+    await fake.set_state("climate.sala_plen1", "heat", {**fake.states["climate.sala_plen1"]["attributes"], "preset_mode": "Winter"})
+    a = {**fake.states["climate.camera_204"]["attributes"], "hvac_action": "idle"}
+    await fake.set_state("climate.camera_204", "heat", a)
+    await asyncio.sleep(0.1)
+    await portal.log_tick()
+    rooms = {r["id"]: r for r in (await (await admin.get("/api/rooms")).json())}
+    assert rooms["camera_204"]["circuit_on"] is False and rooms["camera_204"]["heating_on"] is False
+    await fake.set_state("climate.camera_204", "heat", {**a, "hvac_action": "heating"})
+    await asyncio.sleep(0.1)
+    rooms = {r["id"]: r for r in (await (await admin.get("/api/rooms")).json())}
+    assert rooms["camera_204"]["circuit_on"] is True and rooms["camera_204"]["heating_on"] is True

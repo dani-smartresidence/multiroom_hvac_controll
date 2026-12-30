@@ -1082,6 +1082,8 @@ class Portal(ApartmentsMixin):
                     "temp_now": room_temperature(link, self.states),
                     "below_frost": rid in cold,
                     "valve_open": is_valve_open(self.states.get(link.valve)) if link.valve else None,
+                    # Thermostats mode: the circuit is always on, the room's thermostat says whether it heats.
+                    "thermostat_heating": self.thermostat_heats(rid) if self.thermostat_mode(rid) else None,
                     "issues": self.topology.issues(rid, self.states),
                 }
             )
@@ -1972,12 +1974,30 @@ class Portal(ApartmentsMixin):
         action = attrs.get("hvac_action")
         if action == "heating":
             return True, True
+        if self.thermostat_mode(room.id):  # the boiler is always on: only the thermostat (or its relay) tells
+            return self.thermostat_heats(room.id), True
         if self.circuit_heats(room.id):
             return True, True
         return False, bool(action)
 
+    def thermostat_heats(self, room_id: str) -> bool:
+        """Thermostats mode: the room's thermostat reports heating; without an hvac_action, its relay is on."""
+        room, link = self.rooms.get(room_id), self.topology.link(room_id)
+        if room is None or link is None or link.category == "none":
+            return False
+        st = self.states.get(room.climate or "") or {}
+        if st.get("state") in (None, "off", "unavailable", "unknown"):
+            return False
+        action = (st.get("attributes") or {}).get("hvac_action")
+        if action is not None:
+            return action == "heating"
+        return bool(link.valve and is_valve_open(self.states.get(link.valve)))
+
     def circuit_heats(self, room_id: str) -> bool:
-        """The boiler heats this room now: its circuit is open and the last decision asked for this room."""
+        """The boiler heats this room now: its circuit is open and the last decision asked for this room.
+        In thermostats mode the circuit is always on: the room's thermostat tells instead."""
+        if self.thermostat_mode(room_id):
+            return self.thermostat_heats(room_id)
         link = self.topology.link(room_id)
         if not link or not link.circuit or link.category == "none" or not is_circuit_open(self.states.get(link.circuit)):
             return False

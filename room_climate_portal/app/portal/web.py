@@ -547,7 +547,9 @@ def build_admin_app(portal: Portal) -> web.Application:
             "frost_temp": portal.options.frost_temp,
             "below_frost": bool(link and link.category != "none" and room_temp is not None and room_temp < portal.options.frost_temp),
             "circuit": link.circuit if link else None,
-            "circuit_on": bool(link and link.circuit and is_circuit_open(portal.states.get(link.circuit))),
+            # In thermostats mode the circuit is always on: what heats the room is its thermostat.
+            "circuit_on": portal.thermostat_heats(rid) if portal.thermostat_mode(rid)
+                          else bool(link and link.circuit and is_circuit_open(portal.states.get(link.circuit))),
             "category": link.category if link else None,
             "boiler_name": boiler.name if boiler else None,
             "fallback": portal.options.hold_end_action,
