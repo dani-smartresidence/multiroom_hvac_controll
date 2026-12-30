@@ -119,8 +119,8 @@
           '<div class="btns"><span class="seg">' + ACCESS.map(function (x) {
             return '<button type="button" data-access="' + x[0] + '"' + (a.access === x[0] ? ' class="on"' : "") + ">" + x[1] + "</button>";
           }).join("") + "</span></div>" +
-          '<div class="btns"><span class="small">' + (a.pin_enabled ? "PIN activ" : "Fără PIN") + '</span><button type="button" class="small" data-pin="set">' + (a.pin_enabled ? "Schimbă PIN-ul" : "Pune PIN") + "</button>" +
-          (a.pin_enabled ? '<button type="button" class="small" data-pin="remove">Scoate PIN-ul</button>' : "") +
+          '<div class="btns"><span class="small">' + (a.pin_enabled ? "PIN activ" : "Fără PIN") + '</span><button type="button" class="small" data-apt-pin="set">' + (a.pin_enabled ? "Schimbă PIN-ul" : "Pune PIN") + "</button>" +
+          (a.pin_enabled ? '<button type="button" class="small" data-apt-pin="remove">Scoate PIN-ul</button>' : "") +
           '<span class="muted small">' + a.open_pages + (a.open_pages === 1 ? " pagină deschisă" : " pagini deschise") + "</span></div></div>" +
         '<div class="apt-box"><h4>Protecție la îngheț</h4>' +
           '<p class="muted small">Nicio temperatură nu poate fi sub acest prag; e scris și pe termostat. Dacă apartamentul scade sub el, încălzirea pornește singură și primești o notificare.</p>' +
@@ -209,8 +209,8 @@
       return ask("Cod personalizat", "Între 4 și 64 de caractere: litere, cifre, - sau _. Codul vechi nu mai funcționează.", "Salvează", { value: "", placeholder: "ex. ap1-vox" })
         .then(function (code) { if (code) run(post(url + "/code", { code: code }), "Cod salvat"); });
     }
-    if ((b = ev.target.closest("[data-pin]"))) {
-      if (b.getAttribute("data-pin") === "remove") {
+    if ((b = ev.target.closest("[data-apt-pin]"))) {
+      if (b.getAttribute("data-apt-pin") === "remove") {
         return ask("Scoți PIN-ul?", "Oricine are linkul sau codul QR va putea folosi termostatul.", "Scoate PIN-ul")
           .then(function (yes) { if (yes) run(post(url + "/pin", { pin: null }), "PIN scos"); });
       }

@@ -1061,6 +1061,7 @@
   function validPin(v) { return /^\d{4,8}$/.test(v) ? null : "PIN-ul trebuie să aibă între 4 și 8 cifre."; }
 
   document.addEventListener("click", function (ev) {
+    if (ev.target.closest("#apartments")) return;  // the Apartamente tab has its own buttons (apartments.js)
     var ob = ev.target.closest("button[data-open]");
     if (ob) return openRoom(ob.getAttribute("data-open"));
     if (ev.target.closest("[data-close]")) return closeRoom(false);

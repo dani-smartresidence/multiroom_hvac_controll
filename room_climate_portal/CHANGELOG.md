@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.35.4
+- **Apartamente: „Schimbă PIN-ul” / „Scoate PIN-ul” și „Cod nou” mergeau greșit.** Clicul era prins și de pagina
+  camerelor, care deschidea fereastra de PIN a unei camere numite „remove” (404: Not Found). Acum butoanele din
+  Apartamente sunt tratate doar de pagina lor.
+
 ## 0.35.3
 - **Pe modul Termostate, „încălzește” vine de la termostat.** Circuitul centralei stă mereu pe Winter, așa că
   nu mai spune nimic despre o cameră: o cameră apare că se încălzește doar când termostatul ei raportează
