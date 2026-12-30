@@ -107,7 +107,7 @@
       '<div class="muted small mono apt-ids">' + esc(a.climate) + (a.tuya_id ? " · " + esc(a.tuya_id) : " · fără ID Tuya") + "</div>" +
       '<div class="apt-ctl"><button type="button" class="small" data-temp="-1" aria-label="Mai rece">−</button><b>' + (a.hvac_mode === "off" ? "–" : num(a.target)) + ' °C</b>' +
         '<button type="button" class="small" data-temp="1" aria-label="Mai cald">+</button>' +
-        '<span class="seg">' + ["program", "comfort", "away", "off"].map(function (m) {
+        '<span class="seg">' + ["program", "manual", "comfort", "away", "off"].map(function (m) {
           return '<button type="button" data-amode="' + m + '"' + (a.mode === m ? ' class="on"' : "") + ">" + MODE[m] + "</button>";
         }).join("") + "</span></div>" +
       '<div class="apt-grid">' +
@@ -139,6 +139,7 @@
         '<label class="small">Termostat<select data-set="climate">' + options(DATA.climates, a.climate) + "</select></label>" +
         '<label class="small">ID Tuya (pentru program, blocare și îngheț)<input type="text" data-set="tuya_id" value="' + esc(a.tuya_id) + '"></label></div>' +
         '<div class="btns"><button type="button" class="small primary" data-save-set>Salvează</button><button type="button" class="small danger" data-delete>Șterge apartamentul</button></div></details>' +
+      '<details class="apt-more"' + (open.hist ? " open" : "") + ' data-open="hist"><summary>Istoric temperatură</summary><div class="apt-hist" data-hist="' + id + '"></div></details>' +
       '<details class="apt-more"' + (open.log ? " open" : "") + ' data-open="log"><summary>Jurnal</summary><div data-log="' + id + '">' + logHtml(LOGS[a.id]) + "</div></details>" +
       "</details>";
   }
@@ -163,9 +164,26 @@
     DIRTY = false;
     host.innerHTML = DATA.apartments.length ? DATA.apartments.map(card).join("") :
       '<p class="empty">Niciun apartament încă. Adaugă-l pe primul cu <b>Adaugă apartament</b>: alege termostatul lui (Local Tuya). PIN-ul implicit e 1998.</p>';
+    // The history charts live outside the redrawn HTML: put back (range and data kept), or drawn once opened.
+    host.querySelectorAll("[data-hist]").forEach(function (ph) {
+      var aid = ph.getAttribute("data-hist");
+      if (HIST[aid]) ph.appendChild(HIST[aid]);
+      else if ((OPEN[aid] || {}).hist) mountHist(aid, ph);
+    });
     $("#apt-count").textContent = DATA.apartments.length + (DATA.apartments.length === 1 ? " apartament" : " apartamente");
   }
 
+  var HIST = {};
+  function mountHist(aid, ph) {
+    if (!window.AptHistory) return;
+    var box = document.createElement("div");
+    HIST[aid] = box;
+    ph.appendChild(box);
+    window.AptHistory.mount(box, function (start, end) {
+      return fetch("api/apartments/" + encodeURIComponent(aid) + "/history?start=" + encodeURIComponent(start) + "&end=" + encodeURIComponent(end), { cache: "no-store" })
+        .then(function (r) { return r.json().then(function (b) { if (!r.ok) throw new Error(b.error || r.status); return b; }); });
+    }, "ro");
+  }
   function byId(id) { return DATA.apartments.filter(function (a) { return a.id === id; })[0]; }
   function refresh(row) {
     DATA.apartments = DATA.apartments.map(function (a) { return a.id === row.id ? row : a; });
@@ -179,6 +197,7 @@
     var id = card0.getAttribute("data-apt");
     OPEN[id] = OPEN[id] || {};
     OPEN[id][d.getAttribute("data-open")] = d.open;
+    if (d.open && d.getAttribute("data-open") === "hist" && !HIST[id]) mountHist(id, d.querySelector("[data-hist]"));
   }, true);
   $("#apartments").addEventListener("click", function (ev) {
     var c = ev.target.closest("[data-apt]");

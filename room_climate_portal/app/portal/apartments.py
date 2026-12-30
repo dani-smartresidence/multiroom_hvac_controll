@@ -194,3 +194,72 @@ def parse_until(value, tz) -> datetime | None:
     except ValueError:
         raise ApartmentError("Data de întoarcere nu e validă.")
     return dt if dt.tzinfo else dt.replace(tzinfo=tz)
+
+
+# ---------------------------------------------------------------------- history (HA recorder)
+HISTORY_MAX_DAYS = 400  # "Tot": as far back as the recorder keeps
+HISTORY_MAX_POINTS = 1500  # the room temperature line is thinned past this (min and max per slice kept)
+
+
+def history_series(rows: list[dict], start_ms: int, end_ms: int) -> dict:
+    """A thermostat's recorder rows (compressed: s, a, lc, lu in seconds) as the chart's series: room temperature
+    [[ms, °C]], target [[ms, °C or None when off]] (changes only) and heating intervals [[from, to]]."""
+    def ts(row):
+        return int(float(row.get("lu") or row.get("lc") or 0) * 1000)
+    # Before the start only the last row counts (the state at the start), and nothing after the end.
+    before = [r for r in rows if ts(r) < start_ms]
+    rows = before[-1:] + [r for r in rows if start_ms <= ts(r) <= end_ms]
+    cur: list = []
+    target: list = []
+    heating: list = []
+    heat_from = None
+    last_target = object()
+    attrs: dict = {}
+    for row in rows:
+        t = max(ts(row), start_ms)
+        if "a" in row:
+            attrs = row.get("a") or {}
+        state = row.get("s")
+        if state in ("unavailable", "unknown"):
+            if heat_from is not None:
+                heating.append([heat_from, t]); heat_from = None
+            continue
+        c = attrs.get("current_temperature")
+        if isinstance(c, (int, float)):
+            if not cur or cur[-1][1] != c:
+                cur.append([t, round(float(c), 2)])
+        tg = None if state == "off" else attrs.get("temperature")
+        tg = round(float(tg), 2) if isinstance(tg, (int, float)) else None
+        if tg != last_target:
+            target.append([t, tg]); last_target = tg
+        on = state != "off" and attrs.get("hvac_action") == "heating"
+        if on and heat_from is None:
+            heat_from = t
+        elif not on and heat_from is not None:
+            heating.append([heat_from, t]); heat_from = None
+    if heat_from is not None:
+        heating.append([heat_from, end_ms])
+    first = max(ts(rows[0]), start_ms) if rows else None
+    return {"start": start_ms, "end": end_ms, "first": first, "cur": thin(cur, start_ms, end_ms), "target": target, "heating": heating}
+
+
+def thin(points: list, start_ms: int, end_ms: int, limit: int = HISTORY_MAX_POINTS) -> list:
+    """At most about `limit` points: per time slice its first, lowest and highest value (in time order)."""
+    if len(points) <= limit:
+        return points
+    slices = max(1, limit // 3)
+    width = max(1, (end_ms - start_ms) / slices)
+    out, bucket, key = [], [], None
+    def flush():
+        if not bucket:
+            return
+        keep = {id(bucket[0]): bucket[0], id(min(bucket, key=lambda p: p[1])): min(bucket, key=lambda p: p[1]),
+                id(max(bucket, key=lambda p: p[1])): max(bucket, key=lambda p: p[1])}
+        out.extend(sorted(keep.values(), key=lambda p: p[0]))
+    for pt in points:
+        k = int((pt[0] - start_ms) // width)
+        if k != key:
+            flush(); bucket, key = [], k
+        bucket.append(pt)
+    flush()
+    return out

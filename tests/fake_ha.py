@@ -28,6 +28,8 @@ class FakeHA:
         self.service_calls: list[dict] = []
         self.tuya_dps: list[tuple[str, int, object]] = []  # localtuya.set_dp calls: (device id, dp, value)
         self.notifications: list[dict] = []
+        self.history: dict = {}  # entity_id -> recorder rows (compressed, as history/history_during_period)
+        self.history_calls: list = []
         self.forecast_temp = -2.0
         self.published: dict[str, dict] = {}
         self.clients: set[web.WebSocketResponse] = set()
@@ -176,6 +178,9 @@ class FakeHA:
         if typ == "subscribe_events":
             self.subs[ws][mid] = msg.get("event_type")
             return await ok(None)
+        if typ == "history/history_during_period":
+            self.history_calls.append(msg)
+            return await ok({e: self.history.get(e, []) for e in msg["entity_ids"] if e in self.history})
         if typ == "config/area_registry/list":
             return await ok(self.areas)
         if typ == "config/floor_registry/list":
