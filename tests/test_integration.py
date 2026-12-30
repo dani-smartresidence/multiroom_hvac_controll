@@ -631,12 +631,12 @@ async def test_admin_sets_lead_time_per_room(env):
 async def test_print_caption(env):
     _, portal, _, admin = env
     page = await (await admin.get("/print")).text()
-    assert page.count('<div class="hint">Scanează- Termostat</div>') == 3
+    assert page.count('<div class="label">') == 3 and '<div class="label">Camera 204 - Termostat</div>' in page
 
     row = await (await admin.post("/api/rooms/camera_204/caption", json={"caption": "  Scan <me>  "})).json()
     assert row["print_caption"] == "Scan <me>" and row["own_caption"]
     page = await (await admin.get("/print?room=camera_204")).text()
-    assert '<div class="hint">Scan &lt;me&gt;</div>' in page
+    assert '<div class="label">Camera 204 - Scan &lt;me&gt;</div>' in page
     assert (await admin.post("/api/rooms/camera_204/caption", json={"caption": "x" * 81})).status == 400
 
     rows = await (await admin.post("/api/caption_all", json={"caption": "Termostat camera"})).json()
@@ -646,7 +646,7 @@ async def test_print_caption(env):
     row = await (await admin.post("/api/rooms/camera_101/caption", json={"caption": None})).json()
     assert row["print_caption"] == "Termostat camera"
     rows = await (await admin.post("/api/caption_all", json={"caption": None})).json()
-    assert all(r["print_caption"] == "Scanează- Termostat" for r in rows)
+    assert all(r["print_caption"] == "Termostat" for r in rows)
 
 
 async def test_plant_view_and_link(env):
@@ -1363,3 +1363,12 @@ async def test_thermostats_mode_heating_status_comes_from_the_thermostat(env):
     await asyncio.sleep(0.1)
     rooms = {r["id"]: r for r in (await (await admin.get("/api/rooms")).json())}
     assert rooms["camera_204"]["circuit_on"] is True and rooms["camera_204"]["heating_on"] is True
+
+
+def test_sticker_label_uses_the_room_code():
+    from portal.web import sticker_label
+    assert sticker_label("P01 - Parter sala copii") == "P01 - Termostat"
+    assert sticker_label("107- Sală tehnică răcire") == "107 - Termostat"
+    assert sticker_label("M01 - Mezanin - depozit") == "M01 - Termostat"
+    assert sticker_label("Baie demisol") == "Baie demisol - Termostat"
+    assert sticker_label("D10 - Demisol sala mare", "") == "D10"

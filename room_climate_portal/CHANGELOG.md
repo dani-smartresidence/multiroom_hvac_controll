@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.36.1
+- **Coduri QR printate ca autocolante rotunde de 30 mm**, cu codul camerei dedesubt: „P01 - Termostat” (codul e
+  partea din numele camerei dinainte de „-”; o cameră fără cod își folosește numele). Textul de după cod e cel
+  setat în admin („Text sub codul QR”), implicit acum **Termostat**. La fel pentru apartamente.
+
 ## 0.36.0
 - **Apartamente: istoricul temperaturii.** Pe pagina locatarului (secțiunea Istoric) și în admin (Istoric
   temperatură, în cardul apartamentului): temperatura din apartament, ținta și perioadele în care termostatul a
