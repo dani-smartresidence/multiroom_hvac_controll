@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.36.0
+- **Apartamente: istoricul temperaturii.** Pe pagina locatarului (secțiunea Istoric) și în admin (Istoric
+  temperatură, în cardul apartamentului): temperatura din apartament, ținta și perioadele în care termostatul a
+  încălzit, din istoricul Home Assistant. Perioade: 24 h, 7 zile, 30 de zile, Tot (cât păstrează HA) sau de la o
+  dată la alta; la atingere sau hover se văd valorile din acel moment și cât a încălzit în perioada aleasă.
+- Admin, Apartamente: buton **Manual** și aici.
+
 ## 0.35.4
 - **Apartamente: „Schimbă PIN-ul” / „Scoate PIN-ul” și „Cod nou” mergeau greșit.** Clicul era prins și de pagina
   camerelor, care deschidea fereastra de PIN a unei camere numite „remove” (404: Not Found). Acum butoanele din

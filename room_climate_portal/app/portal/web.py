@@ -423,6 +423,16 @@ def build_guest_app(portal: Portal) -> web.Application:
             portal.unwatch(key, q)
         return resp
 
+    @routes.get(apt_api + "/history")
+    async def apartment_history(request):
+        apt_id = apt_authorize(request)
+        try:
+            return _json(await portal.apt_history(apt_id, request.query.get("start"), request.query.get("end")))
+        except ApartmentError as err:
+            return _json({"error": "invalid", "message": str(err)}, 400)
+        except (HAError, asyncio.TimeoutError) as err:
+            return _json({"error": "ha_error", "message": getattr(err, "message", "timeout")}, 502)
+
     @routes.post(apt_api + "/action")
     async def apartment_action(request):
         apt_id = apt_authorize(request)
@@ -1003,6 +1013,16 @@ def build_admin_app(portal: Portal) -> web.Application:
         except HAError as err:
             return _json({"error": f"Home Assistant: {err.message}"}, 502)
 
+    @routes.get("/api/apartments/{apt_id}/history")
+    async def apartment_admin_history(request):
+        apt_id = get_apt(request)
+        try:
+            return _json(await portal.apt_history(apt_id, request.query.get("start"), request.query.get("end")))
+        except ApartmentError as err:
+            return _json({"error": str(err)}, 400)
+        except (HAError, asyncio.TimeoutError) as err:
+            return _json({"error": f"Home Assistant: {getattr(err, 'message', 'nu răspunde')}"}, 502)
+
     @routes.post("/api/apartments/{apt_id}/action")
     async def apartment_admin_action(request):
         apt_id = get_apt(request)
@@ -1080,5 +1100,11 @@ def build_admin_app(portal: Portal) -> web.Application:
         return web.Response(text=page, content_type="text/html")
 
     app.add_routes(routes)
+
+    async def history_file(request):  # the history chart (script and styles), shared with the residents' page
+        return web.FileResponse(STATIC / "apartment" / request.match_info["name"], headers={"Cache-Control": "no-cache"})
+
+    app.router.add_get("/static/{name:history\\.(?:js|css)}", history_file)
+
     app.router.add_static("/static/", STATIC / "admin", show_index=False)
     return app

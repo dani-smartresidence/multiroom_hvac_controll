@@ -10,6 +10,8 @@
 <title>Termostat apartament</title>
 <link rel="stylesheet" href="__BASE__/static/style.css?v=__V__">
 <link rel="stylesheet" href="__BASE__/static/ap/apartment.css?v=__V__">
+<link rel="stylesheet" href="__BASE__/static/ap/history.css?v=__V__">
+<script src="__BASE__/static/ap/history.js?v=__V__" defer></script>
 <script src="__BASE__/static/ap/app.js?v=__V__" defer></script>
 </head>
 <body>
@@ -79,6 +81,9 @@
       <div class="chips"><div class="chip"><div class="k" data-i18n="today"></div><div class="v" id="gas-today"></div></div>
         <div class="chip"><div class="k" data-i18n="this_month"></div><div class="v" id="gas-month"></div></div></div>
     </div>
+
+    <div class="sec" id="hist-sec"><h2 data-i18n="history"></h2></div>
+    <div class="card" id="hist"></div>
 
     <div class="sec" id="prog-sec"><h2 data-i18n="program"></h2><span class="muted" id="prog-at"></span></div>
     <div class="card prog" id="prog">

@@ -5,7 +5,7 @@
     ro: {
       loading: "Se încarcă…", apartment: "Apartament", live: "Live", offline: "Se reconectează…", target: "Țintă", now: "Acum",
       heating: "Încălzește", idle: "La temperatură", off: "Oprit", unavailable: "Termostat indisponibil",
-      m_program: "Program", m_comfort: "Confort", m_away: "Plecat", m_off: "Oprit", m_manual: "Manual",
+      m_program: "Program", m_comfort: "Confort", m_away: "Plecat", m_off: "Oprit", m_manual: "Manual", history: "Istoric",
       mode_now: "Acum:", mn_program: " · următoarea schimbare {next}", mn_temp: " · {t} °C", mn_until: " până {when}",
       prog_locked: "Programul săptămânal se folosește doar pe modul Program. Treci pe Program ca să-l modifici.", prog_use: "Treci pe Program",
       mf_program: "Urmează programul săptămânal. Următoarea schimbare: {next}.", mf_comfort: "Ține {t} °C până alegi altceva.",
@@ -33,7 +33,7 @@
     en: {
       loading: "Loading…", apartment: "Apartment", live: "Live", offline: "Reconnecting…", target: "Target", now: "Now",
       heating: "Heating", idle: "At temperature", off: "Off", unavailable: "Thermostat unavailable",
-      m_program: "Program", m_comfort: "Comfort", m_away: "Away", m_off: "Off", m_manual: "Manual",
+      m_program: "Program", m_comfort: "Comfort", m_away: "Away", m_off: "Off", m_manual: "Manual", history: "History",
       mode_now: "Now:", mn_program: " · next change {next}", mn_temp: " · {t} °C", mn_until: " until {when}",
       prog_locked: "The weekly program is used only in Program mode. Switch to Program to edit it.", prog_use: "Switch to Program",
       mf_program: "Following the weekly program. Next change: {next}.", mf_comfort: "Keeps {t} °C until you choose otherwise.",
@@ -339,12 +339,22 @@
     fetch(api, { cache: "no-store", credentials: "same-origin" }).then(function (r) {
       return r.json().catch(function () { return {}; }).then(function (b) { return { status: r.status, body: b }; });
     }).then(function (res) {
-      if (res.status === 200) { apt = res.body; show("control"); render(); stream(); return; }
+      if (res.status === 200) { apt = res.body; show("control"); render(); stream(); history(); return; }
       if (res.status === 401) { applyText(); $("pin-name").textContent = res.body.name || ""; show("pin"); $("pin-input").focus(); return; }
       if (res.status === 403 && res.body.error === "suspended") return message("suspended");
       if (res.status === 503) { setTimeout(load, 5000); return; }
       message("invalid", res.body);
     }).catch(function () { setTimeout(load, 5000); });
+  }
+  // Temperature history (history.js), drawn once; again when the language changes.
+  var histLang = null;
+  function history() {
+    if (!window.AptHistory || histLang === lang) return;
+    histLang = lang;
+    window.AptHistory.mount($("hist"), function (start, end) {
+      return fetch(api + "/history?start=" + encodeURIComponent(start) + "&end=" + encodeURIComponent(end), { cache: "no-store", credentials: "same-origin" })
+        .then(function (r) { return r.json().then(function (b) { if (!r.ok) throw new Error(b.message || r.status); return b; }); });
+    }, lang);
   }
   function stream() {
     if (es) es.close();
@@ -371,7 +381,7 @@
     b.addEventListener("click", function () {
       lang = lang === "ro" ? "en" : "ro";
       try { localStorage.setItem("rcp-lang", lang); } catch (e) { /* ignore */ }
-      if (apt) render(); else applyText();
+      if (apt) { render(); history(); } else applyText();
     });
   });
   document.addEventListener("visibilitychange", function () { if (!document.hidden && apt && !es) load(); });

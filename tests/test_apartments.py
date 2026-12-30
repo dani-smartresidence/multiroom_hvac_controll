@@ -200,3 +200,49 @@ def test_no_onedrive_conflict_copies_in_the_addon():
     copies = [str(p.relative_to(app)) for p in app.rglob("*") if re.search(r" \d+(\.\w+)?$", p.name)]
     assert copies == []
     assert (app / "portal" / "static" / "apartment" / "index.html").exists()
+
+
+def test_history_series_from_recorder_rows():
+    from portal.apartments import history_series, thin
+    h = 3600
+    rows = [
+        {"s": "heat", "a": {"current_temperature": 20.0, "temperature": 22.0, "hvac_action": "heating"}, "lc": 1000.0},
+        {"s": "heat", "a": {"current_temperature": 21.0, "temperature": 22.0, "hvac_action": "heating"}, "lc": 1000.0, "lu": 1000.0 + h},
+        {"s": "heat", "a": {"current_temperature": 22.0, "temperature": 22.0, "hvac_action": "idle"}, "lc": 1000.0 + 2 * h},
+        {"s": "off", "a": {"current_temperature": 21.5, "temperature": 22.0, "hvac_action": "idle"}, "lc": 1000.0 + 3 * h},
+        {"s": "unavailable", "lc": 1000.0 + 4 * h},
+    ]
+    out = history_series(rows, 1000_000, (1000 + 5 * h) * 1000)
+    assert out["cur"] == [[1000_000, 20.0], [(1000 + h) * 1000, 21.0], [(1000 + 2 * h) * 1000, 22.0], [(1000 + 3 * h) * 1000, 21.5]]
+    assert out["target"] == [[1000_000, 22.0], [(1000 + 3 * h) * 1000, None]]  # off: no target
+    assert out["heating"] == [[1000_000, (1000 + 2 * h) * 1000]] and out["first"] == 1000_000
+    pts = [[i * 1000, 20 + (i % 7) / 10] for i in range(10000)]
+    thinned = thin(pts, 0, 10_000_000, 1500)
+    assert len(thinned) <= 1500 and min(p[1] for p in thinned) == 20.0 and max(p[1] for p in thinned) == 20.6
+    assert [p[0] for p in thinned] == sorted(p[0] for p in thinned)
+
+
+async def test_apartment_history_for_resident_and_admin(env):
+    fake, portal, guest, admin = env
+    await add_thermostat(fake)
+    apt_id = await portal.apt_create("Garsoniera1", "climate.apartament1")
+    portal.apt_set_pin(apt_id, None)
+    t = datetime.now(portal.tz).timestamp() - 7200
+    fake.history["climate.apartament1"] = [
+        {"s": "heat", "a": {"current_temperature": 20.5, "temperature": 22.0, "hvac_action": "heating"}, "lc": t},
+        {"s": "heat", "a": {"current_temperature": 22.0, "temperature": 22.0, "hvac_action": "idle"}, "lc": t + 3600},
+    ]
+    tok = portal.apt_tokens.token_for(apt_id)
+    r = await guest.get(f"/camera/ap/api/{tok}/history")
+    assert r.status == 200
+    data = await r.json()
+    assert [p[1] for p in data["cur"]] == [20.5, 22.0] and len(data["heating"]) == 1
+    q = fake.history_calls[-1]
+    assert q["entity_ids"] == ["climate.apartament1"] and q["no_attributes"] is False
+    # A month back, from the admin page; a reversed period is refused.
+    end = datetime.now(portal.tz)
+    r = await admin.get(f"/api/apartments/{apt_id}/history", params={"start": (end - timedelta(days=30)).isoformat(), "end": end.isoformat()})
+    assert r.status == 200
+    r = await admin.get(f"/api/apartments/{apt_id}/history", params={"start": end.isoformat(), "end": (end - timedelta(days=1)).isoformat()})
+    assert r.status == 400
+    assert (await admin.get("/static/history.js")).status == 200

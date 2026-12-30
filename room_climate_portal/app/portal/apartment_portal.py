@@ -3,11 +3,11 @@ from __future__ import annotations
 
 import logging
 import time
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from .apartments import (
-    ACCESS, DEFAULT_MANUAL, DEFAULT_PIN, GUARD_HYSTERESIS, MAX_TEMP, MIN_TEMP, MODES, ApartmentError, ApartmentStore,
-    check_program, check_temp, decode_program, encode_program, mode_of, parse_until,
+    ACCESS, DEFAULT_MANUAL, HISTORY_MAX_DAYS, DEFAULT_PIN, GUARD_HYSTERESIS, MAX_TEMP, MIN_TEMP, MODES, ApartmentError, ApartmentStore,
+    check_program, check_temp, decode_program, encode_program, history_series, mode_of, parse_until,
 )
 from .ha import HAError
 from .pins import PinStore
@@ -53,6 +53,29 @@ class ApartmentsMixin:
         for apt_id in self.apartments.ids():
             if entity_id in self.apt_entities(apt_id):
                 self.broadcast(watch_key(apt_id), {"type": "apartment", "apartment": self.apt_snapshot(apt_id)})
+
+    async def apt_history(self, apt_id: str, start: str | None, end: str | None) -> dict:
+        """The thermostat's room temperature, target and heating between start and end (ISO times, default the
+        last 24 h), from HA's recorder: as far back as it keeps (HISTORY_MAX_DAYS at most)."""
+        apt = self._apt(apt_id)
+        now = datetime.now(self.tz)
+        try:
+            t1 = datetime.fromisoformat(end) if end else now
+            t0 = datetime.fromisoformat(start) if start else t1 - timedelta(days=1)
+        except ValueError as err:
+            raise ApartmentError("Perioadă greșită.") from err
+        t0 = t0 if t0.tzinfo else t0.replace(tzinfo=self.tz)
+        t1 = min(t1 if t1.tzinfo else t1.replace(tzinfo=self.tz), now)
+        t0 = max(t0, now - timedelta(days=HISTORY_MAX_DAYS))
+        if t0 >= t1:
+            raise ApartmentError("Începutul perioadei trebuie să fie înaintea sfârșitului.")
+        res = await self.ha.call({
+            "type": "history/history_during_period", "start_time": t0.isoformat(), "end_time": t1.isoformat(),
+            "entity_ids": [apt["climate"]], "minimal_response": False, "no_attributes": False,
+            "significant_changes_only": False, "include_start_time_state": True,
+        }, timeout=90)
+        rows = (res or {}).get(apt["climate"]) or []
+        return history_series(rows, int(t0.timestamp() * 1000), int(t1.timestamp() * 1000))
 
     def _apt_changed(self, apt_id: str) -> None:
         self.broadcast(watch_key(apt_id), {"type": "apartment", "apartment": self.apt_snapshot(apt_id)})
