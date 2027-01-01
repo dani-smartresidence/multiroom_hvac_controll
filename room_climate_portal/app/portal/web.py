@@ -9,12 +9,14 @@ import json
 import logging
 import os
 import time
+from datetime import datetime
 from pathlib import Path
 
 import segno
 from aiohttp import web
 
 from .apartments import ApartmentError
+from .billing_pdf import build_pdf
 from .audit import ACTOR
 from .core import Portal, RateLimited
 from .holds import HoldError
@@ -1103,6 +1105,29 @@ def build_admin_app(portal: Portal) -> web.Application:
             cards.append(sticker(portal.room_url(rid), portal.rooms[rid].name, portal.print_caption(rid)))
         page = (STATIC / "admin" / "print.html").read_text(encoding="utf-8").replace("__CARDS__", "\n".join(cards))
         return web.Response(text=page, content_type="text/html")
+
+    # ------------------------------------------------------------ billing (admin)
+    def billing_month(request) -> str:
+        month = request.query.get("month") or datetime.now(portal.tz).strftime("%Y-%m")
+        if not re.fullmatch(r"\d{4}-(0[1-9]|1[0-2])", month):
+            raise web.HTTPBadRequest(text="month must be YYYY-MM")
+        return month
+
+    @routes.get("/api/billing")
+    async def billing_api(request):
+        return _json(portal.billing_report(billing_month(request)))
+
+    @routes.get("/billing")
+    async def billing_page(request):
+        page = (STATIC / "admin" / "billing.html").read_text(encoding="utf-8").replace("__V__", ASSET_V)
+        return web.Response(text=page, content_type="text/html", headers={"Cache-Control": "no-cache"})
+
+    @routes.get("/billing/pdf")
+    async def billing_pdf(request):
+        month = billing_month(request)
+        data = build_pdf(portal.billing_report(month), datetime.now(portal.tz))
+        return web.Response(body=data, content_type="application/pdf",
+                            headers={"Content-Disposition": f'attachment; filename="facturare-{month}.pdf"'})
 
     app.add_routes(routes)
 
