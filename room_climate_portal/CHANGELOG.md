@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.37.0
+- **Facturare per unitate** (meniul admin „Facturare”): pentru fiecare apartament și garsonieră, căldura contorizată
+  (contoarele de căldură) și partea din gazul centralei „Apartamente Ariston”, cu cost lunar în RON și estimarea
+  „acum” (RON/h) din puterea termică curentă. Luna se alege din listă; pagina se reîmprospătează singură pentru luna curentă.
+- **PDF**: butonul „Descarcă PDF” generează factura lunii alese (A4, cu diacritice).
+- Consumul lunar se adună din momentul pornirii add-on-ului; pentru luna trecută se folosește gazul din senzorul
+  Ariston când nu există contorizare proprie. Prețul gazului vine din `number.apartamente_ariston_gas_cost`.
+- Dependență nouă: `reportlab`.
+
 ## 0.36.1
 - **Coduri QR printate ca autocolante rotunde de 30 mm**, cu codul camerei dedesubt: „P01 - Termostat” (codul e
   partea din numele camerei dinainte de „-”; o cameră fără cod își folosește numele). Textul de după cod e cel
