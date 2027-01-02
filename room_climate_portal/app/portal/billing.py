@@ -1,14 +1,15 @@
-"""Billing per unit: the boiler gas shared out by each unit's heat meter, monthly and live.
+"""Billing per unit: the boiler's gas shared out by each unit's heat meter, per day and per month.
 
-The boiler's gas counter (kWh, reset every day by Ariston) and every unit's heat meter (kWh, total) are
-added up per calendar month in /data/billing.db whenever they change, so monthly figures exist from the
-day this add-on starts. A unit's share of the gas is its share of the heat its meter counted that month.
-Live figures use each unit's heat power (kW) and an assumed boiler efficiency.
+Source: Home Assistant's long-term statistics (the "change" of each sensor per day), which HA keeps for
+good and which already handle counter resets (the Ariston gas counter restarts every day). Every day's gas
+is shared by the heat each unit's meter counted that same day; a month is the sum of its days. A day with
+gas but no counted heat is shared like the month (or, with no heat in the month at all, like the meters'
+totals) and is marked as estimated. Live figures use each unit's heat power (kW) and an assumed efficiency.
 """
 from __future__ import annotations
 
-import sqlite3
-from pathlib import Path
+import calendar
+from datetime import datetime, timedelta, tzinfo
 
 GAS_ENTITY = "sensor.apartamente_ariston_central_heating_gas_consumption"
 GAS_LAST_MONTH = "sensor.apartamente_ariston_gas_consumption_for_heating_last_month"
@@ -16,23 +17,14 @@ PRICE_ENTITY = "number.apartamente_ariston_gas_cost"
 EFFICIENCY = 0.9  # assumed boiler efficiency for the live gas estimate
 
 UNITS = (
-    {"name": "201 Apartament 1", "heat": "sensor.apartament1_heating_energy", "power": "sensor.apartament1_power"},
-    {"name": "202 Apartament 2", "heat": "sensor.apartament2_heating_energy", "power": "sensor.apartament2_power"},
-    {"name": "203 Apartament 3", "heat": "sensor.apartament3_heating_energy", "power": "sensor.apartament3_power"},
-    {"name": "204 Garsonieră 1", "heat": "sensor.garsoniera1_heating_energy", "power": "sensor.garsoniera1_power"},
-    {"name": "205 Garsonieră 2", "heat": "sensor.garsoniera2_heating_energy", "power": "sensor.garsoniera2_power"},
+    {"id": "201", "name": "201 Apartament 1", "heat": "sensor.apartament1_heating_energy", "power": "sensor.apartament1_power"},
+    {"id": "202", "name": "202 Apartament 2", "heat": "sensor.apartament2_heating_energy", "power": "sensor.apartament2_power"},
+    {"id": "203", "name": "203 Apartament 3", "heat": "sensor.apartament3_heating_energy", "power": "sensor.apartament3_power"},
+    {"id": "204", "name": "204 Garsonieră 1", "heat": "sensor.garsoniera1_heating_energy", "power": "sensor.garsoniera1_power"},
+    {"id": "205", "name": "205 Garsonieră 2", "heat": "sensor.garsoniera2_heating_energy", "power": "sensor.garsoniera2_power"},
 )
-TRACKED = frozenset({GAS_ENTITY, *(u["heat"] for u in UNITS)})
-
-SCHEMA = """
-CREATE TABLE IF NOT EXISTS last (entity TEXT PRIMARY KEY, value REAL NOT NULL);
-CREATE TABLE IF NOT EXISTS monthly (
-    month TEXT NOT NULL,
-    entity TEXT NOT NULL,
-    kwh REAL NOT NULL DEFAULT 0,
-    PRIMARY KEY (month, entity)
-);
-"""
+UNIT_IDS = tuple(u["id"] for u in UNITS)
+STATISTIC_IDS = (GAS_ENTITY, *(u["heat"] for u in UNITS))
 
 
 def _num(value) -> float | None:
@@ -47,99 +39,125 @@ def previous_month(month: str) -> str:
     return f"{year - 1}-12" if mon == 1 else f"{year}-{mon - 1:02d}"
 
 
-class Billing:
-    """Turns counter readings into kWh per month. A counter that goes down has been reset, so the new
-    reading is the whole increase since the reset."""
-
-    def __init__(self, path: Path):
-        path.parent.mkdir(parents=True, exist_ok=True)
-        self._db = sqlite3.connect(path, check_same_thread=False)
-        self._db.executescript(SCHEMA)
-        self._last = dict(self._db.execute("SELECT entity, value FROM last"))
-
-    def observe(self, entity: str, value, month: str) -> None:
-        reading = _num(value)
-        if entity not in TRACKED or reading is None:
-            return
-        prev = self._last.get(entity)
-        if prev is not None and reading == prev:
-            return
-        if prev is None:
-            delta = 0.0  # first reading: nothing is known about what was used before it
-        elif reading >= prev:
-            delta = reading - prev
-        else:
-            delta = reading  # counter reset
-        self._last[entity] = reading
-        with self._db:
-            self._db.execute(
-                "INSERT INTO last (entity, value) VALUES (?, ?) "
-                "ON CONFLICT(entity) DO UPDATE SET value = excluded.value",
-                (entity, reading),
-            )
-            if delta > 0:
-                self._db.execute(
-                    "INSERT INTO monthly (month, entity, kwh) VALUES (?, ?, ?) "
-                    "ON CONFLICT(month, entity) DO UPDATE SET kwh = kwh + excluded.kwh",
-                    (month, entity, delta),
-                )
-
-    def months(self) -> list[str]:
-        return [row[0] for row in self._db.execute("SELECT DISTINCT month FROM monthly ORDER BY month DESC")]
-
-    def totals(self, month: str) -> dict[str, float]:
-        return dict(self._db.execute("SELECT entity, kwh FROM monthly WHERE month = ?", (month,)))
-
-    def close(self) -> None:
-        self._db.close()
+def month_bounds(month: str, tz: tzinfo) -> tuple[datetime, datetime]:
+    """Local midnight of the month's first day, and of the next month's first day."""
+    year, mon = (int(x) for x in month.split("-"))
+    start = datetime(year, mon, 1, tzinfo=tz)
+    end = datetime(year + (mon == 12), 1 if mon == 12 else mon + 1, 1, tzinfo=tz)
+    return start, end
 
 
-def build_report(month: str, monthly: dict[str, float], states: dict, months: list[str], current: str) -> dict:
-    """The bill for one month. ``monthly`` holds kWh per entity for that month, ``states`` the HA states,
-    ``current`` the calendar month now (used to know when Ariston's "last month" figure applies)."""
+def _row_day(row: dict, tz: tzinfo) -> str:
+    start = row.get("start")
+    if isinstance(start, (int, float)):  # epoch milliseconds (current HA)
+        moment = datetime.fromtimestamp(start / 1000, tz)
+    else:  # ISO string (older HA)
+        moment = datetime.fromisoformat(str(start)).astimezone(tz)
+    return moment.date().isoformat()
 
-    def state_of(entity: str) -> dict | None:
-        return states.get(entity)
 
-    price_state = state_of(PRICE_ENTITY)
-    price = _num((price_state or {}).get("state"))
+async def fetch_daily(ha, start: datetime, end: datetime, tz: tzinfo) -> dict[str, dict[str, float]]:
+    """kWh per day for every billing statistic: {entity: {"YYYY-MM-DD": kWh}}. A negative change (a meter set
+    back by hand) counts as 0."""
+    result = await ha.call({
+        "type": "recorder/statistics_during_period",
+        "start_time": start.isoformat(), "end_time": end.isoformat(),
+        "statistic_ids": list(STATISTIC_IDS), "period": "day", "types": ["change"], "units": {"energy": "kWh"},
+    }, timeout=60)
+    daily: dict[str, dict[str, float]] = {}
+    for entity, rows in (result or {}).items():
+        days = daily.setdefault(entity, {})
+        for row in rows:
+            change = _num(row.get("change"))
+            if change is not None:
+                day = _row_day(row, tz)
+                days[day] = days.get(day, 0.0) + max(change, 0.0)
+    return daily
+
+
+async def fetch_months(ha, tz: tzinfo, until: datetime) -> list[str]:
+    """Months (newest first) in which the gas or any heat meter has statistics."""
+    result = await ha.call({
+        "type": "recorder/statistics_during_period",
+        "start_time": datetime(2020, 1, 1, tzinfo=tz).isoformat(), "end_time": until.isoformat(),
+        "statistic_ids": list(STATISTIC_IDS), "period": "month", "types": ["change"], "units": {"energy": "kWh"},
+    }, timeout=60)
+    months = {_row_day(row, tz)[:7] for rows in (result or {}).values() for row in rows}
+    return sorted(months, reverse=True)
+
+
+def build_report(month: str, daily: dict[str, dict[str, float]], states: dict, months: list[str], current: str) -> dict:
+    """The bill of one month from the daily statistics. ``current`` is the calendar month now."""
+
+    def state_num(entity: str) -> float | None:
+        return _num((states.get(entity) or {}).get("state"))
+
+    price = state_num(PRICE_ENTITY)
     price_known = price is not None
     price = price or 0.0
 
-    heat_month = {u["name"]: monthly.get(u["heat"], 0.0) for u in UNITS}
-    heat_total = sum(heat_month.values())
-    if heat_total > 0:
-        shares_from = "lunar"
-        heat_used = heat_month
-    else:
-        # Nothing counted this month yet: share by the meters' totals instead, and say so.
-        shares_from = "total"
-        heat_used = {u["name"]: _num((state_of(u["heat"]) or {}).get("state")) or 0.0 for u in UNITS}
-        heat_total = sum(heat_used.values())
+    gas_days = {d: v for d, v in (daily.get(GAS_ENTITY) or {}).items() if d.startswith(month)}
+    heat_days = {u["id"]: {d: v for d, v in (daily.get(u["heat"]) or {}).items() if d.startswith(month)} for u in UNITS}
+    month_heat = {uid: sum(days.values()) for uid, days in heat_days.items()}
+    month_heat_total = sum(month_heat.values())
 
-    gas_kwh = monthly.get(GAS_ENTITY, 0.0)
-    gas_source = "contor"
-    if gas_kwh <= 0 and month == previous_month(current):
-        last_month = _num((state_of(GAS_LAST_MONTH) or {}).get("state"))
-        if last_month is not None:
-            gas_kwh, gas_source = last_month, "Ariston, luna trecută"
-    if gas_kwh <= 0 and gas_source == "contor":
+    # How a day with gas but no counted heat is shared: like the month, else like the meters' totals.
+    if month_heat_total > 0:
+        fallback = {uid: month_heat[uid] / month_heat_total for uid in UNIT_IDS}
+        fallback_from = "lunar"
+    else:
+        totals = {u["id"]: state_num(u["heat"]) or 0.0 for u in UNITS}
+        grand = sum(totals.values())
+        fallback = {uid: (totals[uid] / grand if grand > 0 else 0.0) for uid in UNIT_IDS}
+        fallback_from = "total"
+
+    year, mon = (int(x) for x in month.split("-"))
+    all_days = [f"{month}-{d:02d}" for d in range(1, calendar.monthrange(year, mon)[1] + 1)]
+    days_out = []
+    unit_gas = {uid: 0.0 for uid in UNIT_IDS}
+    estimated_days = 0
+    for day in all_days:
+        gas = gas_days.get(day, 0.0)
+        heat = {uid: heat_days[uid].get(day, 0.0) for uid in UNIT_IDS}
+        heat_total = sum(heat.values())
+        if day not in gas_days and heat_total == 0:
+            continue  # no data for this day at all
+        if heat_total > 0:
+            shares, estimated = {uid: heat[uid] / heat_total for uid in UNIT_IDS}, False
+        else:
+            shares, estimated = fallback, gas > 0
+        estimated_days += estimated
+        units_day = {}
+        for uid in UNIT_IDS:
+            g = gas * shares[uid]
+            unit_gas[uid] += g
+            units_day[uid] = {"heat_kwh": heat[uid], "share": shares[uid], "gas_kwh": g, "cost": g * price}
+        days_out.append({"day": day, "gas_kwh": gas, "heat_kwh": heat_total, "cost": gas * price,
+                         "estimated": estimated, "units": units_day})
+
+    gas_total = sum(gas_days.values())
+    gas_source = "statistici Home Assistant"
+    if gas_total <= 0 and month == previous_month(current):
+        last_month = state_num(GAS_LAST_MONTH)
+        if last_month is not None and last_month > 0:
+            gas_total, gas_source = last_month, "Ariston, luna trecută"
+            unit_gas = {uid: last_month * fallback[uid] for uid in UNIT_IDS}
+    if gas_total <= 0:
         gas_source = "lipsă date"
 
     units = []
     live_kw_total = 0.0
     for u in UNITS:
-        share = heat_used[u["name"]] / heat_total if heat_total > 0 else 0.0
-        unit_gas = gas_kwh * share
-        power = _num((state_of(u["power"]) or {}).get("state")) or 0.0
+        power = state_num(u["power"]) or 0.0
         live_kw_total += power
+        g = unit_gas[u["id"]]
         units.append({
+            "id": u["id"],
             "name": u["name"],
-            "heat_kwh": heat_month[u["name"]],
-            "heat_total_kwh": _num((state_of(u["heat"]) or {}).get("state")) or 0.0,
-            "share": share,
-            "gas_kwh": unit_gas,
-            "cost": unit_gas * price,
+            "heat_kwh": month_heat[u["id"]],
+            "share": g / gas_total if gas_total > 0 else fallback[u["id"]],
+            "gas_kwh": g,
+            "cost": g * price,
             "power_kw": power,
             "live_rate": power / EFFICIENCY * price,
         })
@@ -147,15 +165,26 @@ def build_report(month: str, monthly: dict[str, float], states: dict, months: li
     return {
         "month": month,
         "current": current,
-        "months": months,
+        "months": sorted(set(months) | {current}, reverse=True),
         "price": price,
         "price_known": price_known,
         "efficiency": EFFICIENCY,
-        "shares_from": shares_from,
-        "gas_kwh": gas_kwh,
+        "fallback_from": fallback_from,
+        "estimated_days": estimated_days,
+        "gas_kwh": gas_total,
         "gas_source": gas_source,
-        "gas_cost": gas_kwh * price,
+        "gas_cost": gas_total * price,
         "live_gas_kw": live_kw_total / EFFICIENCY,
         "live_rate": live_kw_total / EFFICIENCY * price,
         "units": units,
+        "days": days_out,
     }
+
+
+def unit_of(report: dict, unit_id: str) -> dict | None:
+    return next((u for u in report["units"] if u["id"] == unit_id), None)
+
+
+def months_until(now: datetime) -> datetime:
+    """End bound for fetch_months: the start of tomorrow, so today's partial month is included."""
+    return (now + timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)

@@ -5,18 +5,20 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Facturare încălzire</title>
 <style>
-  :root { --bg: #f5f6f8; --card: #ffffff; --text: #1d2330; --muted: #6b7486; --line: #dde2ea; --accent: #1f6feb; }
+  :root { --bg: #f5f6f8; --card: #ffffff; --text: #1d2330; --muted: #6b7486; --line: #dde2ea; --accent: #1f6feb; --warn: #b3541e; }
   @media (prefers-color-scheme: dark) {
-    :root:not([data-theme="light"]) { --bg: #121417; --card: #1b1f25; --text: #e7eaf0; --muted: #9aa3b2; --line: #2b313b; --accent: #58a6ff; }
+    :root:not([data-theme="light"]) { --bg: #121417; --card: #1b1f25; --text: #e7eaf0; --muted: #9aa3b2; --line: #2b313b; --accent: #58a6ff; --warn: #e3a26f; }
   }
-  :root[data-theme="dark"] { --bg: #121417; --card: #1b1f25; --text: #e7eaf0; --muted: #9aa3b2; --line: #2b313b; --accent: #58a6ff; }
+  :root[data-theme="dark"] { --bg: #121417; --card: #1b1f25; --text: #e7eaf0; --muted: #9aa3b2; --line: #2b313b; --accent: #58a6ff; --warn: #e3a26f; }
   body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.45 system-ui, -apple-system, sans-serif; }
-  main { max-width: 980px; margin: 0 auto; padding: 16px; }
+  main { max-width: 1080px; margin: 0 auto; padding: 16px; }
   header { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; margin-bottom: 16px; }
   h1 { font-size: 22px; margin: 0; }
-  .controls { display: flex; gap: 8px; align-items: center; }
-  select, a.btn { font: inherit; color: var(--text); background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 7px 10px; text-decoration: none; }
-  a.btn { background: var(--accent); color: #fff; border-color: var(--accent); }
+  .controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  select { font: inherit; color: var(--text); background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 7px 10px; }
+  .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  .seg button { font: inherit; color: var(--text); background: var(--card); border: 0; padding: 7px 14px; cursor: pointer; }
+  .seg button[aria-pressed="true"] { background: var(--accent); color: #fff; }
   .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; margin-bottom: 16px; }
   .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; }
   .card .label { color: var(--muted); font-size: 13px; }
@@ -28,9 +30,12 @@
   th:first-child, td:first-child { text-align: left; }
   th { color: var(--muted); font-weight: 600; font-size: 13px; }
   tfoot td { font-weight: 700; border-bottom: 0; }
+  a.pdf { color: var(--accent); text-decoration: none; font-weight: 600; font-size: 13px; border: 1px solid var(--accent); border-radius: 6px; padding: 3px 8px; }
+  .est { color: var(--warn); }
   .notes { color: var(--muted); font-size: 13px; margin-top: 14px; }
   .notes p { margin: 4px 0; }
-  .warn { color: #c0392b; }
+  .notes .warn { color: var(--warn); }
+  [hidden] { display: none !important; }
 </style>
 </head>
 <body>
@@ -38,26 +43,37 @@
   <header>
     <h1>Facturare încălzire</h1>
     <div class="controls">
+      <div class="seg" role="group" aria-label="Vizualizare">
+        <button type="button" id="view-month" aria-pressed="true">Lunar</button>
+        <button type="button" id="view-days" aria-pressed="false">Pe zile</button>
+      </div>
       <select id="month" aria-label="Luna"></select>
-      <a id="pdf" class="btn" href="billing/pdf">Descarcă PDF</a>
     </div>
   </header>
 
   <div class="cards">
     <div class="card"><div class="label">Gaz centrală, luna aleasă</div><div class="value" id="gas-kwh">—</div><div class="sub" id="gas-sub"></div></div>
     <div class="card"><div class="label">Cost gaz, luna aleasă</div><div class="value" id="gas-cost">—</div><div class="sub" id="price-sub"></div></div>
-    <div class="card"><div class="label">Gaz acum</div><div class="value" id="live-kw">—</div><div class="sub" id="live-rate"></div></div>
+    <div class="card"><div class="label">Gaz acum (estimat)</div><div class="value" id="live-kw">—</div><div class="sub" id="live-rate"></div></div>
   </div>
 
-  <div class="table-wrap">
+  <div class="table-wrap" id="month-view">
     <table>
       <thead>
         <tr>
-          <th>Unitate</th><th>Căldură (kWh)</th><th>Pondere</th><th>Gaz (kWh)</th><th>Cost lunar (RON)</th><th>Putere (kW)</th><th>Acum (RON/h)</th>
+          <th>Unitate</th><th>Căldură (kWh)</th><th>Pondere</th><th>Gaz alocat (kWh)</th><th>Cost lunar (RON)</th><th>Putere acum (kW)</th><th>Acum (RON/h)</th><th>Factură</th>
         </tr>
       </thead>
       <tbody id="rows"></tbody>
       <tfoot id="total"></tfoot>
+    </table>
+  </div>
+
+  <div class="table-wrap" id="days-view" hidden>
+    <table>
+      <thead id="days-head"></thead>
+      <tbody id="days-rows"></tbody>
+      <tfoot id="days-total"></tfoot>
     </table>
   </div>
 
@@ -68,9 +84,10 @@
 (() => {
   const fmt = (v, d = 2) => (Number.isFinite(v) ? v.toLocaleString("ro-RO", { minimumFractionDigits: d, maximumFractionDigits: d }) : "—");
   const pct = (v) => (Number.isFinite(v) ? (v * 100).toFixed(1).replace(".", ",") + " %" : "—");
-  const monthSel = document.getElementById("month");
-  const pdf = document.getElementById("pdf");
-  let currentMonth = new Date().toISOString().slice(0, 7);  // replaced by the server's month on the first load
+  const $ = (id) => document.getElementById(id);
+  const monthSel = $("month");
+  let currentMonth = "";
+  let view = "month";
   let timer = null;
 
   function el(tag, text, cls) {
@@ -79,70 +96,99 @@
     if (cls) n.className = cls;
     return n;
   }
+  function row(cells, tag = "td") {
+    const tr = document.createElement("tr");
+    cells.forEach((c) => tr.appendChild(c instanceof Node ? wrap(c, tag) : el(tag, c)));
+    return tr;
+  }
+  function wrap(node, tag) { const td = document.createElement(tag); td.appendChild(node); return td; }
 
-  function fillMonths(months) {
-    const list = new Set([currentMonth, ...months]);
-    const sorted = [...list].sort().reverse();
-    const selected = monthSel.value || currentMonth;
-    monthSel.replaceChildren(...sorted.map((m) => el("option", m)));
-    monthSel.value = sorted.includes(selected) ? selected : currentMonth;
+  function setView(v) {
+    view = v;
+    $("view-month").setAttribute("aria-pressed", v === "month");
+    $("view-days").setAttribute("aria-pressed", v === "days");
+    $("month-view").hidden = v !== "month";
+    $("days-view").hidden = v !== "days";
+  }
+
+  function renderMonth(d) {
+    const month = d.month;
+    $("rows").replaceChildren(...d.units.map((u) => {
+      const a = el("a", "PDF", "pdf");
+      a.href = "billing/pdf?month=" + encodeURIComponent(month) + "&unit=" + encodeURIComponent(u.id);
+      a.title = "Factura " + u.name + " pentru " + month;
+      return row([u.name, fmt(u.heat_kwh, 1), pct(u.share), fmt(u.gas_kwh, 1), fmt(u.cost), fmt(u.power_kw, 1), fmt(u.live_rate), a]);
+    }));
+    const sum = (k) => d.units.reduce((s, u) => s + (u[k] || 0), 0);
+    $("total").replaceChildren(row(["Total", fmt(sum("heat_kwh"), 1), d.units.length ? "100 %" : "", fmt(d.gas_kwh, 1),
+      fmt(d.gas_cost), fmt(sum("power_kw"), 1), fmt(d.live_rate), ""]));
+  }
+
+  function renderDays(d) {
+    $("days-head").replaceChildren(row(["Zi", "Gaz (kWh)", ...d.units.map((u) => u.name + " (RON)"), "Total (RON)"], "th"));
+    $("days-rows").replaceChildren(...d.days.map((day) => {
+      const label = new Date(day.day + "T12:00:00").toLocaleDateString("ro-RO", { weekday: "short", day: "2-digit", month: "2-digit" });
+      const first = el("span", label + (day.estimated ? " *" : ""), day.estimated ? "est" : "");
+      const tr = row([first, fmt(day.gas_kwh, 1), ...d.units.map((u) => fmt(day.units[u.id].cost)), fmt(day.cost)]);
+      tr.title = d.units.map((u) => u.name + ": " + fmt(day.units[u.id].heat_kwh, 1) + " kWh căldură, " + pct(day.units[u.id].share)).join("\n");
+      return tr;
+    }));
+    const gas = d.days.reduce((s, x) => s + x.gas_kwh, 0);
+    const cost = d.days.reduce((s, x) => s + x.cost, 0);
+    $("days-total").replaceChildren(row(["Total", fmt(gas, 1), ...d.units.map((u) => fmt(d.days.reduce((s, x) => s + x.units[u.id].cost, 0))), fmt(cost)]));
+    if (!d.days.length) $("days-rows").replaceChildren(row(["Nu există date pe zile pentru luna aleasă."]));
+  }
+
+  function fillMonths(months, selected) {
+    monthSel.replaceChildren(...months.map((m) => el("option", m)));
+    monthSel.value = months.includes(selected) ? selected : months[0];
   }
 
   async function load() {
-    const month = monthSel.value || currentMonth;
-    pdf.href = "billing/pdf?month=" + encodeURIComponent(month);
+    const month = monthSel.value || "";
     let r;
     try {
-      r = await fetch("api/billing?month=" + encodeURIComponent(month), { cache: "no-store" });
+      r = await fetch("api/billing" + (month ? "?month=" + encodeURIComponent(month) : ""), { cache: "no-store" });
     } catch (e) {
-      document.getElementById("notes").textContent = "Nu pot citi datele de facturare.";
+      $("notes").replaceChildren(el("p", "Nu pot citi datele de facturare.", "warn"));
       return;
     }
     if (!r.ok) {
-      document.getElementById("notes").textContent = "Eroare la citirea datelor (" + r.status + ").";
+      $("notes").replaceChildren(el("p", "Eroare la citirea datelor (" + r.status + "): " + (await r.text()), "warn"));
       return;
     }
     const d = await r.json();
-    currentMonth = d.current || currentMonth;
-    fillMonths(d.months || []);
+    currentMonth = d.current;
+    fillMonths(d.months, d.month);
 
-    document.getElementById("gas-kwh").textContent = fmt(d.gas_kwh, 1) + " kWh";
-    document.getElementById("gas-sub").textContent = d.gas_source;
-    document.getElementById("gas-cost").textContent = fmt(d.gas_cost) + " RON";
-    document.getElementById("price-sub").textContent = d.price_known ? "la " + fmt(d.price, 3) + " RON/kWh" : "preț indisponibil";
-    document.getElementById("live-kw").textContent = fmt(d.live_gas_kw, 1) + " kW";
-    document.getElementById("live-rate").textContent = fmt(d.live_rate) + " RON/h";
+    $("gas-kwh").textContent = fmt(d.gas_kwh, 1) + " kWh";
+    $("gas-sub").textContent = "sursa: " + d.gas_source;
+    $("gas-cost").textContent = fmt(d.gas_cost) + " RON";
+    $("price-sub").textContent = d.price_known ? "la " + fmt(d.price, 3) + " RON/kWh" : "preț indisponibil";
+    $("live-kw").textContent = fmt(d.live_gas_kw, 1) + " kW";
+    $("live-rate").textContent = fmt(d.live_rate) + " RON/h, randament " + Math.round(d.efficiency * 100) + " %";
 
-    const rows = document.getElementById("rows");
-    rows.replaceChildren(...d.units.map((u) => {
-      const tr = document.createElement("tr");
-      [u.name, fmt(u.heat_kwh, 1), pct(u.share), fmt(u.gas_kwh, 1), fmt(u.cost), fmt(u.power_kw, 1), fmt(u.live_rate)]
-        .forEach((v, i) => tr.appendChild(el("td", v)));
-      return tr;
-    }));
+    renderMonth(d);
+    renderDays(d);
 
-    const sum = (k) => d.units.reduce((s, u) => s + (u[k] || 0), 0);
-    const tr = document.createElement("tr");
-    ["Total", fmt(sum("heat_kwh"), 1), d.units.length ? "100 %" : "", fmt(d.gas_kwh, 1), fmt(d.gas_cost), fmt(sum("power_kw"), 1), fmt(d.live_rate)]
-      .forEach((v) => tr.appendChild(el("td", v)));
-    document.getElementById("total").replaceChildren(tr);
-
-    const notes = document.getElementById("notes");
-    notes.replaceChildren(
-      el("p", "Gaz centrală: " + fmt(d.gas_kwh, 1) + " kWh, sursa: " + d.gas_source + "."),
+    const notes = [
+      el("p", "Gazul centralei din fiecare zi se împarte după căldura măsurată de contorul fiecărei unități în aceeași zi; luna = suma zilelor. Pondere = partea unității din gazul lunii."),
       el("p", d.price_known ? "Preț gaz: " + fmt(d.price, 3) + " RON/kWh." : "Prețul gazului nu este disponibil; costurile sunt 0."),
-      el("p", d.shares_from === "lunar"
-        ? "Partea fiecărei unități = căldura contorizată în luna aleasă."
-        : "Nu există căldură contorizată în luna aleasă; partea = totalul contoarelor de căldură."),
-      el("p", "„Acum” este o estimare din puterea termică curentă, cu randament " + Math.round(d.efficiency * 100) + " %."),
-      el("p", "Estimare orientativă, nu document fiscal."),
-    );
-    if (d.gas_source === "lipsă date") notes.appendChild(el("p", "Nu există date de gaz pentru luna aleasă.", "warn"));
+    ];
+    if (d.estimated_days) {
+      const basis = d.fallback_from === "lunar" ? "ponderea lunii" : "totalul contoarelor de căldură";
+      notes.push(el("p", "* " + d.estimated_days + " zi(le) fără căldură contorizată: gazul lor s-a împărțit după " + basis + ".", "warn"));
+    }
+    if (d.gas_source === "lipsă date") notes.push(el("p", "Nu există date de gaz pentru luna aleasă.", "warn"));
+    notes.push(el("p", "Estimare orientativă, nu document fiscal."));
+    $("notes").replaceChildren(...notes);
 
     clearTimeout(timer);
-    if (month === currentMonth) timer = setTimeout(load, 30000);
+    if (d.month === currentMonth) timer = setTimeout(load, 60000);
   }
 
+  $("view-month").addEventListener("click", () => setView("month"));
+  $("view-days").addEventListener("click", () => setView("days"));
   monthSel.addEventListener("change", load);
   load();
 })();

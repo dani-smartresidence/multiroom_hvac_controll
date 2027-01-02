@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.38.0
+- **Facturare din statisticile Home Assistant** (păstrate pe termen lung, cu resetările contoarelor tratate): gazul
+  centralei din fiecare zi se împarte după căldura măsurată de contorul fiecărei unități în aceeași zi; luna = suma
+  zilelor. Funcționează și pentru lunile de dinainte de instalare, cât timp HA are statistici.
+- **Vizualizare pe zile** (comutator Lunar / Pe zile): costul fiecărei unități în fiecare zi; zilele fără căldură
+  contorizată sunt marcate (*) și împărțite după ponderea lunii.
+- **Factură PDF per unitate** (butonul PDF de pe fiecare rând): sumarul lunii și consumul pe zile, doar pentru acea
+  unitate. PDF-ul comun a fost scos.
+- Contorizarea proprie din `/data/billing.db` (0.37.0) nu mai e folosită.
+
 ## 0.37.0
 - **Facturare per unitate** (meniul admin „Facturare”): pentru fiecare apartament și garsonieră, căldura contorizată
   (contoarele de căldură) și partea din gazul centralei „Apartamente Ariston”, cu cost lunar în RON și estimarea

@@ -1372,3 +1372,37 @@ def test_sticker_label_uses_the_room_code():
     assert sticker_label("M01 - Mezanin - depozit") == "M01 - Termostat"
     assert sticker_label("Baie demisol") == "Baie demisol - Termostat"
     assert sticker_label("D10 - Demisol sala mare", "") == "D10"
+
+
+async def test_billing_routes(env, monkeypatch):
+    _, portal, _, admin = env
+    from portal.billing import GAS_ENTITY, UNITS, build_report
+    from portal.ha import HAError
+
+    daily = {GAS_ENTITY: {"2027-01-01": 100.0}, UNITS[0]["heat"]: {"2027-01-01": 30.0}, UNITS[1]["heat"]: {"2027-01-01": 10.0}}
+    seen = []
+
+    async def report(month=None):
+        seen.append(month)
+        return build_report(month or "2027-01", daily, {}, [], "2027-01")
+
+    monkeypatch.setattr(portal, "billing_report", report)
+    r = await admin.get("/api/billing?month=2027-01")
+    data = await r.json()
+    assert r.status == 200 and seen[-1] == "2027-01"
+    assert data["units"][0]["gas_kwh"] == 75.0 and data["days"][0]["day"] == "2027-01-01"
+    assert (await admin.get("/api/billing?month=ianuarie")).status == 400
+    page = await admin.get("/billing")
+    assert page.status == 200 and "__V__" not in await page.text()
+    pdf = await admin.get("/billing/pdf?month=2027-01&unit=201")
+    assert pdf.status == 200 and pdf.headers["Content-Type"] == "application/pdf"
+    assert "incalzire-201-2027-01.pdf" in pdf.headers["Content-Disposition"]
+    assert (await pdf.read()).startswith(b"%PDF")
+    assert (await admin.get("/billing/pdf?month=2027-01")).status == 400
+    assert (await admin.get("/billing/pdf?month=2027-01&unit=999")).status == 400
+
+    async def down(month=None):
+        raise HAError("closed", "offline")
+
+    monkeypatch.setattr(portal, "billing_report", down)
+    assert (await admin.get("/api/billing")).status == 503
