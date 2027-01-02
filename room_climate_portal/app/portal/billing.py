@@ -188,3 +188,31 @@ def unit_of(report: dict, unit_id: str) -> dict | None:
 def months_until(now: datetime) -> datetime:
     """End bound for fetch_months: the start of tomorrow, so today's partial month is included."""
     return (now + timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
+
+
+def unit_sensors(report: dict, today: str, month_start: str, day_start: str) -> list[tuple[str, str, dict]]:
+    """HA sensors per unit from this month's report: gas (kWh) and cost (RON), today and this month.
+
+    sensor.facturare_<apartament1|...>_gaz_azi / _gaz_luna / _cost_azi / _cost_luna, for the Energy dashboard,
+    the residents' pages (picked in the admin's Apartments tab) or any card. ``*_start`` are ISO times (last_reset).
+    """
+    day = next((d for d in report["days"] if d["day"] == today), None)
+    out = []
+    for u in UNITS:
+        obj = u["heat"].split(".", 1)[1].removesuffix("_heating_energy")
+        m = unit_of(report, u["id"]) or {}
+        d = (day or {}).get("units", {}).get(u["id"]) or {}
+        common = {"unit": u["id"], "month": report["month"], "price": report["price"], "source": report["gas_source"]}
+        rows = (
+            ("gaz_azi", d.get("gas_kwh", 0.0), "kWh", "energy", "mdi:fire", "gaz azi", day_start),
+            ("gaz_luna", m.get("gas_kwh", 0.0), "kWh", "energy", "mdi:fire", "gaz luna aceasta", month_start),
+            ("cost_azi", d.get("cost", 0.0), "RON", "monetary", "mdi:cash", "cost încălzire azi", day_start),
+            ("cost_luna", m.get("cost", 0.0), "RON", "monetary", "mdi:cash", "cost încălzire luna aceasta", month_start),
+        )
+        for key, value, unit, dc, icon, label, reset in rows:
+            out.append((f"sensor.facturare_{obj}_{key}", f"{value:.2f}", {
+                **common, "unit_of_measurement": unit, "device_class": dc, "state_class": "total", "last_reset": reset,
+                "icon": icon, "friendly_name": f"{u['name']} {label}",
+                **({"share": round(m.get("share", 0.0), 4)} if key.endswith("luna") else {}),
+            }))
+    return out

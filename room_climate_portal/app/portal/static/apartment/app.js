@@ -13,7 +13,7 @@
       mf_manual: "Temperatură fixă: {t} °C, reglată cu − / + (sau pe termostat). Rămâne așa până alegi alt mod.",
       away_temp: "Temperatura cât lipsiți", away_until: "Mă întorc pe (opțional)", away_hint: "La ora aleasă, termostatul revine singur la program.",
       away_start: "Pornește", cancel: "Renunță",
-      gas: "Consum de gaz", today: "Azi", this_month: "Luna aceasta",
+      gas: "Consum de gaz", today: "Azi", this_month: "Luna aceasta", cost_today: "Cost azi", cost_month: "Cost luna aceasta",
       program: "Program săptămânal", saved_at: "pe termostat din {when}", copy_week: "Copiază la Lu–Vi", copy_weekend: "Copiază la weekend",
       copy_all: "Copiază la toate", undo_changes: "Anulează", save_program: "Salvează pe termostat",
       period: "Per. {n}", from: "De la",
@@ -41,7 +41,7 @@
       mf_manual: "Fixed temperature: {t} °C, set with − / + (or on the thermostat). Stays until you choose another mode.",
       away_temp: "Temperature while away", away_until: "Back on (optional)", away_hint: "At that time the thermostat goes back to the program by itself.",
       away_start: "Start", cancel: "Cancel",
-      gas: "Gas consumption", today: "Today", this_month: "This month",
+      gas: "Gas consumption", today: "Today", this_month: "This month", cost_today: "Cost today", cost_month: "Cost this month",
       program: "Weekly program", saved_at: "on the thermostat since {when}", copy_week: "Copy to Mon–Fri", copy_weekend: "Copy to weekend",
       copy_all: "Copy to all", undo_changes: "Undo", save_program: "Save to thermostat",
       period: "P{n}", from: "From",
@@ -75,6 +75,7 @@
   }
   function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
   function fmt(v) { return v == null ? "–" : (Math.round(v * 10) / 10).toLocaleString(lang === "ro" ? "ro-RO" : "en-GB", { minimumFractionDigits: 1, maximumFractionDigits: 1 }); }
+  function money(v) { return v == null ? "–" : v.toLocaleString(lang === "ro" ? "ro-RO" : "en-GB", { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
   function tz() { return (apt && apt.time_zone) || undefined; }
   function todayIndex() { var d = new Date().getDay(); return (d + 6) % 7; }
   function when(iso) { return new Date(iso).toLocaleString(lang === "ro" ? "ro-RO" : "en-GB", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: tz() }); }
@@ -175,6 +176,9 @@
     if (g) {
       $("gas-today").textContent = g.today ? fmt(g.today.value) + " " + g.today.unit : "–";
       $("gas-month").textContent = g.month ? fmt(g.month.value) + " " + g.month.unit : "–";
+      $("cost").hidden = !(g.cost_today || g.cost_month);
+      $("cost-today").textContent = g.cost_today ? money(g.cost_today.value) + " " + g.cost_today.unit : "–";
+      $("cost-month").textContent = g.cost_month ? money(g.cost_month.value) + " " + g.cost_month.unit : "–";
     }
     $("prog-at").textContent = apt.program_at ? t("saved_at", { when: when(apt.program_at) }) : "";
     renderProgram();
