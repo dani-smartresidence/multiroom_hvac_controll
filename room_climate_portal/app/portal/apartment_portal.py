@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import logging
+import re
 import time
 from datetime import datetime, timedelta
 
@@ -9,6 +10,7 @@ from .apartments import (
     ACCESS, DEFAULT_MANUAL, HISTORY_MAX_DAYS, DEFAULT_PIN, GUARD_HYSTERESIS, MAX_TEMP, MIN_TEMP, MODES, ApartmentError, ApartmentStore,
     check_program, check_temp, decode_program, encode_program, history_series, mode_of, parse_until,
 )
+from .billing import unit_for_sensors, unit_month
 from .ha import HAError
 from .pins import PinStore
 from .tokens import TokenStore
@@ -16,6 +18,7 @@ from .tokens import TokenStore
 _LOGGER = logging.getLogger(__name__)
 # Sensors the admin picks for the page: gas (kWh) and its cost (RON), today and this month.
 GAS_KEYS = ("gas_today", "gas_month", "cost_today", "cost_month")
+MONTH_RE = re.compile(r"^\d{4}-(0[1-9]|1[0-2])$")
 
 DP_PROGRAM, DP_LOCK, DP_FROST, DP_LOWER = 37, 40, 10, 26
 
@@ -55,6 +58,24 @@ class ApartmentsMixin:
         for apt_id in self.apartments.ids():
             if entity_id in self.apt_entities(apt_id):
                 self.broadcast(watch_key(apt_id), {"type": "apartment", "apartment": self.apt_snapshot(apt_id)})
+
+    def apt_billing_unit(self, apt_id: str) -> str | None:
+        """The billing unit behind the apartment's gas sensors (sensor.facturare_<unit>_*), if the admin picked them."""
+        apt = self._apt(apt_id)
+        return unit_for_sensors(apt.get(k) for k in GAS_KEYS)
+
+    async def apt_billing(self, apt_id: str, month: str | None, admin: bool = False) -> dict:
+        """Gas and cost of one month (this one by default, or an earlier one) for the apartment's page."""
+        apt = self._apt(apt_id)
+        if not (apt.get("gas_enabled") or admin):
+            raise PermissionError("gas")
+        unit = self.apt_billing_unit(apt_id)
+        if unit is None:
+            raise ApartmentError("Consumul lunar nu e configurat pentru acest apartament.")
+        current = datetime.now(self.tz).strftime("%Y-%m")
+        if month and (not MONTH_RE.match(month) or month > current):
+            raise ApartmentError("Lună invalidă.")
+        return unit_month(await self.billing_report_cached(month or current), unit)
 
     async def apt_history(self, apt_id: str, start: str | None, end: str | None) -> dict:
         """The thermostat's room temperature, target and heating between start and end (ISO times, default the
@@ -134,7 +155,8 @@ class ApartmentsMixin:
         }
         if apt.get("gas_enabled") or admin:
             out["gas"] = {"today": self._gas(apt.get("gas_today")), "month": self._gas(apt.get("gas_month")),
-                          "cost_today": self._gas(apt.get("cost_today")), "cost_month": self._gas(apt.get("cost_month"))}
+                          "cost_today": self._gas(apt.get("cost_today")), "cost_month": self._gas(apt.get("cost_month")),
+                          "months": unit_for_sensors(apt.get(k) for k in GAS_KEYS) is not None}
         if admin:
             out.update(climate=apt.get("climate"), tuya_id=apt.get("tuya_id"), access=apt.get("access", "on"),
                        gas_enabled=bool(apt.get("gas_enabled")), gas_today=apt.get("gas_today") or "",

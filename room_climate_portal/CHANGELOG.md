@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.40.0
+- **Locatarii pot vedea și lunile trecute**: pe pagina apartamentului, cardul „Consum de gaz" are un selector de lună
+  (luna curentă și cele anterioare cu date) și un tabel „Pe zile" cu gazul (kWh) și costul (RON) din fiecare zi.
+  Unitatea de facturare se ia din senzorii `sensor.facturare_*` aleși în admin; se vede doar când „Arată locatarilor"
+  e bifat. Locatarul vede numai cifrele apartamentului său.
+
 ## 0.39.0
 - **Senzori de facturare în Home Assistant**, publicați de add-on la fiecare 5 minute pentru fiecare unitate:
   `sensor.facturare_<apartament1|apartament2|apartament3|garsoniera1|garsoniera2>_gaz_azi` / `_gaz_luna` (kWh gaz
