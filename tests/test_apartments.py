@@ -251,3 +251,40 @@ async def test_apartment_history_for_resident_and_admin(env):
     r = await admin.get(f"/api/apartments/{apt_id}/history", params={"start": end.isoformat(), "end": (end - timedelta(days=1)).isoformat()})
     assert r.status == 400
     assert (await admin.get("/static/history.js")).status == 200
+
+
+async def test_residents_browse_earlier_months(env, monkeypatch):
+    fake, portal, guest, admin = env
+    await add_thermostat(fake)
+    apt_id = await portal.apt_create("Garsoniera1", "climate.apartament1")
+    portal.apt_set_pin(apt_id, None)
+    api = f"/camera/ap/api/{portal.apt_tokens.token_for(apt_id)}"
+    from portal.billing import GAS_ENTITY, UNITS, build_report
+
+    current = datetime.now(portal.tz).strftime("%Y-%m")
+    asked = []
+
+    async def report(month=None):
+        asked.append(month)
+        daily = {GAS_ENTITY: {f"{month}-01": 100.0}, UNITS[3]["heat"]: {f"{month}-01": 30.0}, UNITS[4]["heat"]: {f"{month}-01": 10.0}}
+        return build_report(month, daily, {"number.apartamente_ariston_gas_cost": {"state": "0.5"}}, ["2026-12"], current)
+
+    monkeypatch.setattr(portal, "billing_report", report)
+    assert (await guest.get(api + "/billing")).status == 403              # gas hidden from the residents
+    await admin.post(f"/api/apartments/{apt_id}/settings", json={"gas_enabled": True})
+    assert (await guest.get(api + "/billing")).status == 400              # no sensor.facturare_* picked yet
+    assert (await (await guest.get(api)).json())["gas"]["months"] is False
+    await admin.post(f"/api/apartments/{apt_id}/settings", json={"cost_month": "sensor.facturare_garsoniera1_cost_luna"})
+    assert (await (await guest.get(api)).json())["gas"]["months"] is True
+
+    r = await guest.get(api + "/billing", params={"month": "2026-12"})
+    d = await r.json()
+    assert r.status == 200 and d["unit"] == "204" and d["month"] == "2026-12" and d["current"] == current
+    assert d["gas_kwh"] == 75.0 and d["cost"] == 37.5 and d["months"][0] == current and "2026-12" in d["months"]
+    assert d["days"] == [{"day": "2026-12-01", "gas_kwh": 75.0, "cost": 37.5, "estimated": False}]
+    assert "units" not in d                                                # only this apartment's figures
+    await guest.get(api + "/billing", params={"month": "2026-12"})
+    assert asked.count("2026-12") == 1                                     # cached
+    assert (await guest.get(api + "/billing")).status == 200 and asked[-1] == current
+    assert (await guest.get(api + "/billing", params={"month": "2099-01"})).status == 400
+    assert (await guest.get(api + "/billing", params={"month": "12-2026"})).status == 400

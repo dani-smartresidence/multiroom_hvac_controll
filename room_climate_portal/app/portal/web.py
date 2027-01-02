@@ -437,6 +437,18 @@ def build_guest_app(portal: Portal) -> web.Application:
         except (HAError, asyncio.TimeoutError) as err:
             return _json({"error": "ha_error", "message": getattr(err, "message", "timeout")}, 502)
 
+    @routes.get(apt_api + "/billing")
+    async def apartment_billing(request):
+        apt_id = apt_authorize(request)
+        try:
+            return _json(await portal.apt_billing(apt_id, request.query.get("month")))
+        except PermissionError:
+            return _json({"error": "hidden"}, 403)
+        except ApartmentError as err:
+            return _json({"error": "invalid", "message": str(err)}, 400)
+        except (HAError, asyncio.TimeoutError) as err:
+            return _json({"error": "ha_error", "message": getattr(err, "message", "timeout")}, 502)
+
     @routes.post(apt_api + "/action")
     async def apartment_action(request):
         apt_id = apt_authorize(request)

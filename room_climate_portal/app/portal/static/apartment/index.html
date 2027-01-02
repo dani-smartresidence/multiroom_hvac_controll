@@ -77,11 +77,20 @@
     </div>
 
     <div class="card gas" id="gas" hidden>
-      <h2 data-i18n="gas"></h2>
-      <div class="chips"><div class="chip"><div class="k" data-i18n="today"></div><div class="v" id="gas-today"></div></div>
-        <div class="chip"><div class="k" data-i18n="this_month"></div><div class="v" id="gas-month"></div></div></div>
-      <div class="chips" id="cost" hidden><div class="chip"><div class="k" data-i18n="cost_today"></div><div class="v" id="cost-today"></div></div>
-        <div class="chip"><div class="k" data-i18n="cost_month"></div><div class="v" id="cost-month"></div></div></div>
+      <div class="gas-head"><h2 data-i18n="gas"></h2><select id="gas-pick" hidden></select></div>
+      <div id="gas-live">
+        <div class="chips"><div class="chip"><div class="k" data-i18n="today"></div><div class="v" id="gas-today"></div></div>
+          <div class="chip"><div class="k" data-i18n="this_month"></div><div class="v" id="gas-month"></div></div></div>
+        <div class="chips" id="cost" hidden><div class="chip"><div class="k" data-i18n="cost_today"></div><div class="v" id="cost-today"></div></div>
+          <div class="chip"><div class="k" data-i18n="cost_month"></div><div class="v" id="cost-month"></div></div></div>
+      </div>
+      <div id="gas-past" hidden>
+        <div class="chips"><div class="chip"><div class="k" data-i18n="gas_total"></div><div class="v" id="past-gas"></div></div>
+          <div class="chip"><div class="k" data-i18n="cost_total"></div><div class="v" id="past-cost"></div></div></div>
+      </div>
+      <details class="gas-days" id="gas-days-box" hidden><summary data-i18n="by_day"></summary>
+        <table><thead><tr><th data-i18n="day"></th><th data-i18n="gas_col"></th><th data-i18n="cost_col"></th></tr></thead><tbody id="gas-days"></tbody></table>
+        <p class="muted" id="gas-note"></p></details>
     </div>
 
     <div class="sec" id="hist-sec"><h2 data-i18n="history"></h2></div>

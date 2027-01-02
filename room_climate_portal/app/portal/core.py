@@ -37,6 +37,7 @@ PRUNE_INTERVAL_S = 86400
 MODEL_SESSIONS = 5000
 FORECAST_REFRESH_S = 1800
 SWITCH_CONFIRM_S = 300
+BILLING_CACHE_S = 300
 BILLING_PUBLISH_S = 300  # sensor.facturare_* (HA statistics are hourly, so more often gains nothing)
 EVENT_GONE_MINUTES = 15  # a running event missing from its calendar this long counts as deleted
 HEAT_STOP_MINUTES = 20  # a room counts as stopped after this long without a reason to heat
@@ -120,7 +121,8 @@ class Portal(ApartmentsMixin):
         self.topology = Topology(paths.topology)
         self.datalog = DataLog(paths.heating_db)
         self.datalog.rename_circuits(RENAMED_CIRCUITS)
-        self._billing_months: tuple[float, list[str]] = (0.0, [])  # (fetched at, months with statistics)
+        self._billing_months: tuple[float, list[str]] = (0.0, [])
+        self._billing_cache: dict[str, tuple[float, dict]] = {}  # month -> (at, report), for the residents' pages  # (fetched at, months with statistics)
         self._entity_names: dict[str, str] = {}  # names set by the user in the entity registry
         self.sessions = SessionTracker(self.datalog, self.topology, options.default_target_temp)
         self._plant_index: dict[str, list[tuple[str, str | None]]] = {}  # entity -> [(kind, room/circuit)]
@@ -306,6 +308,16 @@ class Portal(ApartmentsMixin):
             months = await fetch_months(self.ha, self.tz, months_until(now))
             self._billing_months = (time.time(), months)
         return build_report(month, daily, self.states, months, current)
+
+    async def billing_report_cached(self, month: str | None = None) -> dict:
+        """billing_report, reused for BILLING_CACHE_S (residents' pages: many views, the same statistics)."""
+        month = month or datetime.now(self.tz).strftime("%Y-%m")
+        at, report = self._billing_cache.get(month, (0.0, None))
+        if report is None or time.time() - at > BILLING_CACHE_S:
+            report = await self.billing_report(month)
+            self._billing_cache = {m: v for m, v in self._billing_cache.items() if time.time() - v[0] <= BILLING_CACHE_S}
+            self._billing_cache[month] = (time.time(), report)
+        return report
 
     async def billing_loop(self) -> None:
         """Every 5 min: publish this month's gas and cost per unit as HA sensors (sensor.facturare_*)."""

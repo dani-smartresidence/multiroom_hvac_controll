@@ -13,7 +13,8 @@
       mf_manual: "Temperatură fixă: {t} °C, reglată cu − / + (sau pe termostat). Rămâne așa până alegi alt mod.",
       away_temp: "Temperatura cât lipsiți", away_until: "Mă întorc pe (opțional)", away_hint: "La ora aleasă, termostatul revine singur la program.",
       away_start: "Pornește", cancel: "Renunță",
-      gas: "Consum de gaz", today: "Azi", this_month: "Luna aceasta", cost_today: "Cost azi", cost_month: "Cost luna aceasta",
+      gas: "Consum de gaz", today: "Azi", this_month: "Luna aceasta", cost_today: "Cost azi", cost_month: "Cost luna aceasta", pick_month: "Alege luna", gas_total: "Gaz în lună", cost_total: "Cost în lună",
+      by_day: "Pe zile", day: "Zi", gas_col: "Gaz (kWh)", cost_col: "Cost (RON)", est_note: "* zi fără căldură măsurată: împărțită după ponderea lunii.",
       program: "Program săptămânal", saved_at: "pe termostat din {when}", copy_week: "Copiază la Lu–Vi", copy_weekend: "Copiază la weekend",
       copy_all: "Copiază la toate", undo_changes: "Anulează", save_program: "Salvează pe termostat",
       period: "Per. {n}", from: "De la",
@@ -41,7 +42,8 @@
       mf_manual: "Fixed temperature: {t} °C, set with − / + (or on the thermostat). Stays until you choose another mode.",
       away_temp: "Temperature while away", away_until: "Back on (optional)", away_hint: "At that time the thermostat goes back to the program by itself.",
       away_start: "Start", cancel: "Cancel",
-      gas: "Gas consumption", today: "Today", this_month: "This month", cost_today: "Cost today", cost_month: "Cost this month",
+      gas: "Gas consumption", today: "Today", this_month: "This month", cost_today: "Cost today", cost_month: "Cost this month", pick_month: "Choose the month", gas_total: "Gas in the month", cost_total: "Cost in the month",
+      by_day: "By day", day: "Day", gas_col: "Gas (kWh)", cost_col: "Cost (RON)", est_note: "* day without metered heat: shared like the month.",
       program: "Weekly program", saved_at: "on the thermostat since {when}", copy_week: "Copy to Mon–Fri", copy_weekend: "Copy to weekend",
       copy_all: "Copy to all", undo_changes: "Undo", save_program: "Save to thermostat",
       period: "P{n}", from: "From",
@@ -179,6 +181,7 @@
       $("cost").hidden = !(g.cost_today || g.cost_month);
       $("cost-today").textContent = g.cost_today ? money(g.cost_today.value) + " " + g.cost_today.unit : "–";
       $("cost-month").textContent = g.cost_month ? money(g.cost_month.value) + " " + g.cost_month.unit : "–";
+      if (g.months && !bill.asked) loadBill(null);
     }
     $("prog-at").textContent = apt.program_at ? t("saved_at", { when: when(apt.program_at) }) : "";
     renderProgram();
@@ -352,6 +355,38 @@
   }
   // Temperature history (history.js), drawn once; again when the language changes.
   var histLang = null;
+  // Gas and cost of a chosen month (the residents can look back at earlier months).
+  var bill = { asked: false, data: null, month: null };
+  function monthName(m) {
+    var p = m.split("-");
+    return new Date(+p[0], +p[1] - 1, 1).toLocaleDateString(lang === "ro" ? "ro-RO" : "en-GB", { month: "long", year: "numeric" });
+  }
+  function loadBill(month) {
+    bill.asked = true;
+    fetch(api + "/billing" + (month ? "?month=" + encodeURIComponent(month) : ""), { cache: "no-store", credentials: "same-origin" })
+      .then(function (r) { return r.json().then(function (b) { if (!r.ok) throw new Error(b.message || r.status); return b; }); })
+      .then(function (d) { bill.data = d; bill.month = d.month; renderBill(); })
+      .catch(function () { /* keep the live figures */ });
+  }
+  function renderBill() {
+    var d = bill.data;
+    if (!d) return;
+    var pick = $("gas-pick");
+    pick.innerHTML = d.months.map(function (m) { return '<option value="' + esc(m) + '"' + (m === d.month ? " selected" : "") + ">" + esc(monthName(m)) + "</option>"; }).join("");
+    pick.hidden = d.months.length < 2;
+    pick.setAttribute("aria-label", t("pick_month"));
+    var past = d.month !== d.current;
+    $("gas-live").hidden = past;
+    $("gas-past").hidden = !past;
+    $("past-gas").textContent = fmt(d.gas_kwh) + " kWh";
+    $("past-cost").textContent = money(d.cost) + " RON";
+    $("gas-days-box").hidden = !d.days.length;
+    $("gas-days").innerHTML = d.days.map(function (x) {
+      return "<tr><td>" + esc(x.day.slice(8)) + "." + esc(x.day.slice(5, 7)) + (x.estimated ? " *" : "") + "</td><td>" + fmt(x.gas_kwh) + "</td><td>" + money(x.cost) + "</td></tr>";
+    }).join("");
+    $("gas-note").textContent = d.estimated_days ? t("est_note") : "";
+  }
+  $("gas-pick").addEventListener("change", function (ev) { loadBill(ev.target.value); });
   function history() {
     if (!window.AptHistory || histLang === lang) return;
     histLang = lang;
@@ -385,7 +420,7 @@
     b.addEventListener("click", function () {
       lang = lang === "ro" ? "en" : "ro";
       try { localStorage.setItem("rcp-lang", lang); } catch (e) { /* ignore */ }
-      if (apt) { render(); history(); } else applyText();
+      if (apt) { render(); history(); renderBill(); } else applyText();
     });
   });
   document.addEventListener("visibilitychange", function () { if (!document.hidden && apt && !es) load(); });

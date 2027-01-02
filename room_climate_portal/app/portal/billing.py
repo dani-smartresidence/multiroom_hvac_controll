@@ -9,6 +9,7 @@ totals) and is marked as estimated. Live figures use each unit's heat power (kW)
 from __future__ import annotations
 
 import calendar
+import re
 from datetime import datetime, timedelta, tzinfo
 
 GAS_ENTITY = "sensor.apartamente_ariston_central_heating_gas_consumption"
@@ -216,3 +217,32 @@ def unit_sensors(report: dict, today: str, month_start: str, day_start: str) -> 
                 **({"share": round(m.get("share", 0.0), 4)} if key.endswith("luna") else {}),
             }))
     return out
+
+
+SENSOR_RE = re.compile(r"^sensor\.facturare_([a-z0-9_]+?)_(?:gaz|cost)_(?:azi|luna)$")
+
+
+def unit_for_sensors(entities) -> str | None:
+    """The billing unit (201...) of the first sensor.facturare_* among ``entities`` (an apartment's gas sensors)."""
+    for e in entities:
+        m = SENSOR_RE.match(e or "")
+        if m:
+            u = next((u for u in UNITS if u["heat"] == f"sensor.{m.group(1)}_heating_energy"), None)
+            if u:
+                return u["id"]
+    return None
+
+
+def unit_month(report: dict, unit_id: str) -> dict:
+    """One unit's share of a month's report: totals and its days (what a resident's page shows)."""
+    u = unit_of(report, unit_id)
+    if u is None:
+        raise KeyError(unit_id)
+    return {
+        "month": report["month"], "current": report["current"], "months": report["months"],
+        "unit": unit_id, "name": u["name"], "price": report["price"], "price_known": report["price_known"],
+        "gas_kwh": round(u["gas_kwh"], 2), "cost": round(u["cost"], 2), "share": round(u["share"], 4),
+        "estimated_days": sum(1 for d in report["days"] if d["estimated"]),
+        "days": [{"day": d["day"], "gas_kwh": round(d["units"][unit_id]["gas_kwh"], 2),
+                  "cost": round(d["units"][unit_id]["cost"], 2), "estimated": d["estimated"]} for d in report["days"]],
+    }

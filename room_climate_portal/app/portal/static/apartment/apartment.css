@@ -17,6 +17,13 @@
 .stepper button:disabled{opacity:.4}
 .stepper b{min-width:50px;text-align:center;font-variant-numeric:tabular-nums}
 .gas h2{font-size:15px;font-weight:700}
+.gas-head{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.gas-head select{font:inherit;font-size:13px;padding:6px 8px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:inherit}
+.gas-days{margin-top:10px;font-size:13px}
+.gas-days summary{cursor:pointer;font-weight:600;color:var(--muted)}
+.gas-days table{width:100%;border-collapse:collapse;margin-top:6px;font-variant-numeric:tabular-nums}
+.gas-days th,.gas-days td{padding:5px 4px;border-bottom:1px solid var(--line);text-align:right}
+.gas-days th:first-child,.gas-days td:first-child{text-align:left}
 .guard{background:var(--warn-bg);color:var(--warn-ink);border-color:transparent;font-size:14px}
 .viewonly{margin:0 0 12px;padding:12px 14px;border-radius:14px;background:var(--track);color:var(--muted);font-size:13.5px;font-weight:500}
 .muted{font-size:12px;color:var(--muted)}
