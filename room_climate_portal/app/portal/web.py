@@ -16,7 +16,8 @@ import segno
 from aiohttp import web
 
 from .apartments import ApartmentError
-from .billing_pdf import build_pdf
+from .billing import UNIT_IDS
+from .billing_pdf import build_unit_pdf
 from .audit import ACTOR
 from .core import Portal, RateLimited
 from .holds import HoldError
@@ -1113,9 +1114,15 @@ def build_admin_app(portal: Portal) -> web.Application:
             raise web.HTTPBadRequest(text="month must be YYYY-MM")
         return month
 
+    async def billing_report(request) -> dict:
+        try:
+            return await portal.billing_report(billing_month(request))
+        except HAError as err:
+            raise web.HTTPServiceUnavailable(text=f"Home Assistant: {err}") from err
+
     @routes.get("/api/billing")
     async def billing_api(request):
-        return _json(portal.billing_report(billing_month(request)))
+        return _json(await billing_report(request))
 
     @routes.get("/billing")
     async def billing_page(request):
@@ -1124,10 +1131,14 @@ def build_admin_app(portal: Portal) -> web.Application:
 
     @routes.get("/billing/pdf")
     async def billing_pdf(request):
-        month = billing_month(request)
-        data = build_pdf(portal.billing_report(month), datetime.now(portal.tz))
+        unit_id = request.query.get("unit") or ""
+        if unit_id not in UNIT_IDS:
+            raise web.HTTPBadRequest(text="unit must be one of " + ", ".join(UNIT_IDS))
+        report = await billing_report(request)
+        data = build_unit_pdf(report, unit_id, datetime.now(portal.tz))
+        name = f"incalzire-{unit_id}-{report['month']}.pdf"
         return web.Response(body=data, content_type="application/pdf",
-                            headers={"Content-Disposition": f'attachment; filename="facturare-{month}.pdf"'})
+                            headers={"Content-Disposition": f'attachment; filename="{name}"'})
 
     app.add_routes(routes)
 

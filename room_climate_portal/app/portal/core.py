@@ -15,7 +15,7 @@ from .controller import (
     CLOSED_PRESET, COMMANDING, HEARTBEAT_ENTITY, THERMOSTAT_MODES, OPEN_PRESET, PAUSE_RESUME_DROP, ControlStore, Decision, decide_circuit, event_target,
     experiment_step, room_need,
 )
-from .billing import TRACKED, Billing, build_report, previous_month
+from .billing import build_report, fetch_daily, fetch_months, month_bounds, months_until
 from .datalog import DataLog
 from .ha import HAClient, HAError
 from .pins import PinStore
@@ -119,7 +119,7 @@ class Portal(ApartmentsMixin):
         self.topology = Topology(paths.topology)
         self.datalog = DataLog(paths.heating_db)
         self.datalog.rename_circuits(RENAMED_CIRCUITS)
-        self.billing = Billing(paths.heating_db.parent / "billing.db")
+        self._billing_months: tuple[float, list[str]] = (0.0, [])  # (fetched at, months with statistics)
         self._entity_names: dict[str, str] = {}  # names set by the user in the entity registry
         self.sessions = SessionTracker(self.datalog, self.topology, options.default_target_temp)
         self._plant_index: dict[str, list[tuple[str, str | None]]] = {}  # entity -> [(kind, room/circuit)]
@@ -238,8 +238,6 @@ class Portal(ApartmentsMixin):
             self.states.pop(entity_id, None)
         else:
             self.states[entity_id] = new
-        if entity_id in TRACKED and new is not None:
-            self._billing_observe(entity_id, new.get("state"), time.time())
         self.apt_on_state(entity_id)
         for rid in self._entity_rooms.get(entity_id, ()):
             room = self.rooms.get(rid)
@@ -295,29 +293,18 @@ class Portal(ApartmentsMixin):
         for entity_id in list(self._plant_index):
             self._log_entity(entity_id, ts)
 
-    def _billing_observe(self, entity_id: str, state: str | None, ts: float) -> None:
-        month = datetime.fromtimestamp(ts, self.tz).strftime("%Y-%m")
-        try:
-            self.billing.observe(entity_id, state, month)
-        except Exception:  # noqa: BLE001  billing must never break the portal
-            _LOGGER.exception("Cannot record billing for %s", entity_id)
-
-    def billing_report(self, month: str | None = None) -> dict:
-        current = datetime.now(self.tz).strftime("%Y-%m")
+    async def billing_report(self, month: str | None = None) -> dict:
+        """The bill of a month (default: this month) from HA's long-term statistics. Raises HAError."""
+        now = datetime.now(self.tz)
+        current = now.strftime("%Y-%m")
         month = month or current
-        return build_report(month, self.billing.totals(month), self.states, self.billing.months(), current)
-
-    async def billing_loop(self) -> None:
-        """Every minute, read the tracked counters too: covers the first start, when nothing has changed yet."""
-        while True:
-            await asyncio.sleep(60)
-            if not (self.ha.connected.is_set() and self.ready):
-                continue
-            ts = time.time()
-            for entity_id in TRACKED:
-                state = self.states.get(entity_id)
-                if state is not None:
-                    self._billing_observe(entity_id, state.get("state"), ts)
+        start, end = month_bounds(month, self.tz)
+        daily = await fetch_daily(self.ha, start, end, self.tz)
+        fetched, months = self._billing_months
+        if time.time() - fetched > 3600:
+            months = await fetch_months(self.ha, self.tz, months_until(now))
+            self._billing_months = (time.time(), months)
+        return build_report(month, daily, self.states, months, current)
 
     async def datalog_loop(self) -> None:
         last_prune = 0.0
