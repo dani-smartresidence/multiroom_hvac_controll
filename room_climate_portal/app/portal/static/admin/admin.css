@@ -22,7 +22,7 @@ h2{font-size:16px;margin:32px 0 8px}
 button,.button{font:inherit;font-weight:600;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:10px;padding:8px 14px;cursor:pointer;text-decoration:none;display:inline-block}
 .primary{background:var(--accent);border-color:var(--accent);color:#fff}
 button.small,.button.small{padding:6px 11px;font-size:12px}
-main{padding:8px 24px 40px}
+main{padding:8px 24px calc(40px + env(safe-area-inset-bottom))}
 table{width:100%;border-collapse:collapse;background:var(--card);border:1px solid var(--line);border-radius:12px;overflow:hidden}
 th,td{text-align:left;padding:10px 12px;border-bottom:1px solid var(--line);vertical-align:top}
 th{font-size:12px;color:var(--muted);font-weight:600;text-transform:uppercase;letter-spacing:.04em}
@@ -256,12 +256,14 @@ label.pline{cursor:pointer}
   .menu-pop{left:0;right:auto;width:calc(100vw - 32px)}
   .menu-pop button{padding:14px 12px;font-size:15px}
   /* the sections become a bar at the bottom of the screen */
-  .views{position:fixed;left:0;right:0;bottom:0;z-index:30;margin:0;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:0;padding:6px 4px calc(6px + env(safe-area-inset-bottom));background:var(--card);border-top:1px solid var(--line);bottom:var(--hidden-h,0px)}
-  .views a{flex-direction:column;gap:3px;border:0;border-radius:10px;background:none;padding:6px 2px;font-size:11px;font-weight:600;color:var(--muted);min-height:48px;justify-content:center}
+  .views{position:fixed;left:0;right:0;bottom:0;z-index:30;margin:0;display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:0;padding:6px 4px calc(6px + env(safe-area-inset-bottom));background:var(--card);border-top:1px solid var(--line);bottom:var(--hidden-h,0px)}
+  .views a{flex-direction:column;gap:3px;border:0;border-radius:10px;background:none;padding:6px 1px;font-size:10.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;font-weight:600;color:var(--muted);min-height:48px;justify-content:center}
   .views a.on{background:none;color:var(--accent)}
   .views svg{width:22px;height:22px}
-  main{padding:4px 0 calc(96px + var(--hidden-h,0px))}
-  #view-plant,#view-sessions,#view-changes{padding:4px 12px calc(96px + var(--hidden-h,0px))}
+  /* under the last row: the bottom bar (60 px + the phone's safe area), whatever the browser hides, and some air */
+  :root{--bar-room:calc(96px + env(safe-area-inset-bottom) + var(--hidden-h,0px))}
+  main{padding:4px 0 var(--bar-room)}
+  #view-plant,#view-sessions,#view-changes{padding:4px 12px var(--bar-room)}
   .tiles{grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin:4px 12px 8px}
   .tiles button{padding:8px 8px;align-items:center;text-align:center}
   .tiles b{font-size:20px}

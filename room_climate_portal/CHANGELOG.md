@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.40.1
+- **Telefon: bara de secțiuni din admin nu mai acoperă conținutul.** Cu „Facturare" erau 6 secțiuni într-o grilă de 5:
+  „Modificări" trecea pe al doilea rând și bara își dubla înălțimea. Acum stă pe un singur rând, oricâte secțiuni sunt.
+- În aplicația Home Assistant (și în HA instalat ca aplicație) bara nu mai plutește deasupra marginii ecranului: acolo
+  nu există bară de adresă a browserului care să ascundă ceva, deci nu mai e ridicată.
+- Spațiul de sub conținut include și zona sigură a telefonului (bara de gesturi); pagina Facturare și paginile
+  camerelor/apartamentelor au spațiu liber jos.
+
 ## 0.40.0
 - **Locatarii pot vedea și lunile trecute**: pe pagina apartamentului, cardul „Consum de gaz" are un selector de lună
   (luna curentă și cele anterioare cu date) și un tabel „Pe zile" cu gazul (kWh) și costul (RON) din fiecare zi.

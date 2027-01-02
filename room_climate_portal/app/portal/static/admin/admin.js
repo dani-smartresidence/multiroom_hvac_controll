@@ -1247,7 +1247,11 @@
     var h = 0;
     try {
       var fe = window.frameElement, vv = window.parent.visualViewport;
-      if (fe && vv && vv.scale <= 1.01) h = Math.max(0, Math.round(fe.getBoundingClientRect().bottom - (vv.offsetTop + vv.height)));
+      // The HA companion app and an installed (standalone) HA have no browser bar to hide anything, and their
+      // viewport reports the home-indicator area as hidden: the bar then floated above the bottom of the screen.
+      var appShell = /Home ?Assistant\//i.test(navigator.userAgent) ||
+        (window.parent.matchMedia && window.parent.matchMedia("(display-mode: standalone)").matches);
+      if (fe && vv && vv.scale <= 1.01 && !appShell) h = Math.max(0, Math.round(fe.getBoundingClientRect().bottom - (vv.offsetTop + vv.height)));
     } catch (e) { /* not framed by HA: nothing to measure */ }
     // more than an address bar hides (150 px): the keyboard is open, and the bar may stay under it
     document.documentElement.style.setProperty("--hidden-h", (h > 150 ? 0 : h) + "px");
