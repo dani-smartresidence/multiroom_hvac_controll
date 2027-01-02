@@ -38,6 +38,7 @@ async def add_thermostat(fake, entity="climate.apartament1", tuya="bf5ba24a5d28f
     await fake.set_state(entity, "heat", {"hvac_modes": ["off", "heat", "auto"], "current_temperature": 22.4, "temperature": 21.5,
                                           "hvac_action": "idle", "min_temp": 5, "max_temp": 35, "friendly_name": "Apartament1"})
     await fake.set_state("sensor.ap1_gas_today", "1.25", {"unit_of_measurement": "m³", "friendly_name": "Gaz azi"})
+    await fake.set_state("sensor.facturare_apartament1_cost_luna", "123.456", {"unit_of_measurement": "RON"})
     fake.entities.append({"entity_id": entity, "unique_id": f"local_{tuya}_1", "platform": "localtuya"})
     await asyncio.sleep(0.1)
 
@@ -152,6 +153,10 @@ async def test_apartment_page_and_admin(env):
     assert (await (await guest.get(api)).json())["gas"] is None
     await admin.post(f"/api/apartments/{apt_id}/settings", json={"gas_enabled": True})
     assert (await (await guest.get(api)).json())["gas"]["today"] == {"value": 1.25, "unit": "m³"}
+    row = await (await admin.post(f"/api/apartments/{apt_id}/settings", json={"cost_month": "sensor.facturare_apartament1_cost_luna"})).json()
+    assert row["cost_month"] == "sensor.facturare_apartament1_cost_luna"
+    gas = (await (await guest.get(api)).json())["gas"]
+    assert gas["cost_month"] == {"value": 123.46, "unit": "RON"} and gas["cost_today"] is None
 
     # Access: view only, then suspended.
     await admin.post(f"/api/apartments/{apt_id}/settings", json={"access": "view"})

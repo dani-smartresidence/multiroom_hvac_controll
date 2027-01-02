@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.39.0
+- **Senzori de facturare în Home Assistant**, publicați de add-on la fiecare 5 minute pentru fiecare unitate:
+  `sensor.facturare_<apartament1|apartament2|apartament3|garsoniera1|garsoniera2>_gaz_azi` / `_gaz_luna` (kWh gaz
+  alocat) și `_cost_azi` / `_cost_luna` (RON), calculați ca pe pagina Facturare.
+- **Apartamente → Consum de gaz**: pe lângă Azi / Luna aceasta (kWh) se pot alege și senzorii „Cost azi" și „Cost
+  luna aceasta"; pagina locatarului îi arată (în RON, cu 2 zecimale) când „Arată locatarilor" e bifat.
+
 ## 0.38.0
 - **Facturare din statisticile Home Assistant** (păstrate pe termen lung, cu resetările contoarelor tratate): gazul
   centralei din fiecare zi se împarte după căldura măsurată de contorul fiecărei unități în aceeași zi; luna = suma

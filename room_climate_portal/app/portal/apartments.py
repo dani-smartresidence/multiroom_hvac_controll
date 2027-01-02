@@ -18,8 +18,8 @@ The resident's page (and the admin's card) can:
 The admin also sets the apartment's frost point: no target or program temperature can be lower, it is written
 to the thermostat as its lowest settable temperature (dp 26, with anti-freeze dp 10 on), and the frost guard
 switches the thermostat on at the frost point when the apartment gets colder (then back off when it is warm
-again, if the resident had turned it off). Gas consumption (today / this month, from sensors the admin picks)
-is shown to the residents only when the admin enables it.
+again, if the resident had turned it off). Gas consumption and its cost (today / this month, from sensors the admin
+picks, e.g. the add-on's sensor.facturare_*) are shown to the residents only when the admin enables it.
 
 Stored in /data/apartments.json: {apartment id: settings}. Codes in /data/apartment_tokens.json, PINs in
 /data/apartment_pins.json.
@@ -143,7 +143,7 @@ class ApartmentStore:
         self.data[apt_id] = {
             "name": name.strip(), "climate": climate, "tuya_id": tuya_id, "frost_temp": DEFAULT_FROST,
             "comfort_temp": 22.0, "away_temp": 16.0, "intent": None, "away_until": None, "guard": False,
-            "access": "on", "gas_enabled": False, "gas_today": "", "gas_month": "", "program": DEFAULT_PROGRAM,
+            "access": "on", "gas_enabled": False, "gas_today": "", "gas_month": "", "cost_today": "", "cost_month": "", "program": DEFAULT_PROGRAM,
             "program_at": None,
         }
         self.save()

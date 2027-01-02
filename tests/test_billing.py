@@ -5,7 +5,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 from portal.billing import (
-    GAS_ENTITY, GAS_LAST_MONTH, PRICE_ENTITY, UNITS, build_report, fetch_daily, fetch_months, month_bounds, previous_month,
+    GAS_ENTITY, GAS_LAST_MONTH, PRICE_ENTITY, UNITS, build_report, fetch_daily, unit_sensors, fetch_months, month_bounds, previous_month,
 )
 from portal.billing_pdf import build_unit_pdf
 
@@ -137,3 +137,21 @@ def test_unit_pdf_is_one_unit_and_rejects_unknown_units():
     assert data.startswith(b"%PDF") and len(data) > 1000
     with pytest.raises(KeyError):
         build_unit_pdf(r, "999", datetime(2027, 1, 31, 12, tzinfo=TZ))
+
+
+def test_unit_sensors_publish_today_and_month_per_unit():
+    daily = {
+        GAS_ENTITY: {"2027-01-01": 100.0, "2027-01-02": 50.0},
+        A["heat"]: {"2027-01-01": 30.0},
+        B["heat"]: {"2027-01-01": 10.0, "2027-01-02": 20.0},
+    }
+    r = build_report("2027-01", daily, states(price=0.5), [], "2027-01")
+    rows = {e: (v, a) for e, v, a in unit_sensors(r, "2027-01-02", "2027-01-01T00:00:00+02:00", "2027-01-02T00:00:00+02:00")}
+    assert len(rows) == 4 * len(UNITS)
+    assert rows["sensor.facturare_apartament1_gaz_luna"][0] == "75.00"
+    assert rows["sensor.facturare_apartament1_gaz_azi"][0] == "0.00"
+    assert rows["sensor.facturare_apartament2_gaz_azi"][0] == "50.00"
+    v, a = rows["sensor.facturare_apartament2_cost_luna"]
+    assert v == "37.50" and a["unit_of_measurement"] == "RON" and a["device_class"] == "monetary"
+    assert a["last_reset"] == "2027-01-01T00:00:00+02:00" and a["share"] == 0.5
+    assert rows["sensor.facturare_garsoniera1_cost_azi"][1]["last_reset"] == "2027-01-02T00:00:00+02:00"

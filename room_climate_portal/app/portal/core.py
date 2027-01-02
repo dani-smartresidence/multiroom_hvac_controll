@@ -15,7 +15,7 @@ from .controller import (
     CLOSED_PRESET, COMMANDING, HEARTBEAT_ENTITY, THERMOSTAT_MODES, OPEN_PRESET, PAUSE_RESUME_DROP, ControlStore, Decision, decide_circuit, event_target,
     experiment_step, room_need,
 )
-from .billing import build_report, fetch_daily, fetch_months, month_bounds, months_until
+from .billing import build_report, fetch_daily, fetch_months, month_bounds, months_until, unit_sensors
 from .datalog import DataLog
 from .ha import HAClient, HAError
 from .pins import PinStore
@@ -37,6 +37,7 @@ PRUNE_INTERVAL_S = 86400
 MODEL_SESSIONS = 5000
 FORECAST_REFRESH_S = 1800
 SWITCH_CONFIRM_S = 300
+BILLING_PUBLISH_S = 300  # sensor.facturare_* (HA statistics are hourly, so more often gains nothing)
 EVENT_GONE_MINUTES = 15  # a running event missing from its calendar this long counts as deleted
 HEAT_STOP_MINUTES = 20  # a room counts as stopped after this long without a reason to heat
 MAINTAIN_MIN, MAINTAIN_MAX = 5.0, 25.0
@@ -305,6 +306,28 @@ class Portal(ApartmentsMixin):
             months = await fetch_months(self.ha, self.tz, months_until(now))
             self._billing_months = (time.time(), months)
         return build_report(month, daily, self.states, months, current)
+
+    async def billing_loop(self) -> None:
+        """Every 5 min: publish this month's gas and cost per unit as HA sensors (sensor.facturare_*)."""
+        delay = 30  # soon after start, then every BILLING_PUBLISH_S
+        while True:
+            await asyncio.sleep(delay)
+            delay = BILLING_PUBLISH_S
+            if not self.ready:
+                continue
+            try:
+                now = datetime.now(self.tz)
+                report = await self.billing_report()
+                month_start, _ = month_bounds(report["month"], self.tz)
+                day_start = now.replace(hour=0, minute=0, second=0, microsecond=0)
+                for entity_id, state, attrs in unit_sensors(report, now.strftime("%Y-%m-%d"),
+                                                            month_start.isoformat(), day_start.isoformat()):
+                    key = (state, tuple(sorted((k, str(v)) for k, v in attrs.items())))
+                    if self._published.get(entity_id) != key:
+                        await self.ha.set_state(entity_id, state, attrs)
+                        self._published[entity_id] = key
+            except Exception as err:  # noqa: BLE001
+                _LOGGER.warning("Cannot publish the billing sensors: %s", err)
 
     async def datalog_loop(self) -> None:
         last_prune = 0.0

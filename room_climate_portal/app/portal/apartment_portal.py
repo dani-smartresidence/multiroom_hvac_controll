@@ -14,6 +14,8 @@ from .pins import PinStore
 from .tokens import TokenStore
 
 _LOGGER = logging.getLogger(__name__)
+# Sensors the admin picks for the page: gas (kWh) and its cost (RON), today and this month.
+GAS_KEYS = ("gas_today", "gas_month", "cost_today", "cost_month")
 
 DP_PROGRAM, DP_LOCK, DP_FROST, DP_LOWER = 37, 40, 10, 26
 
@@ -47,7 +49,7 @@ class ApartmentsMixin:
 
     def apt_entities(self, apt_id: str) -> set[str]:
         apt = self.apartments.get(apt_id) or {}
-        return {e for e in (apt.get("climate"), apt.get("gas_today"), apt.get("gas_month")) if e}
+        return {e for e in (apt.get("climate"), *(apt.get(k) for k in GAS_KEYS)) if e}
 
     def apt_on_state(self, entity_id: str) -> None:
         for apt_id in self.apartments.ids():
@@ -131,11 +133,13 @@ class ApartmentsMixin:
             "gas": None,
         }
         if apt.get("gas_enabled") or admin:
-            out["gas"] = {"today": self._gas(apt.get("gas_today")), "month": self._gas(apt.get("gas_month"))}
+            out["gas"] = {"today": self._gas(apt.get("gas_today")), "month": self._gas(apt.get("gas_month")),
+                          "cost_today": self._gas(apt.get("cost_today")), "cost_month": self._gas(apt.get("cost_month"))}
         if admin:
             out.update(climate=apt.get("climate"), tuya_id=apt.get("tuya_id"), access=apt.get("access", "on"),
                        gas_enabled=bool(apt.get("gas_enabled")), gas_today=apt.get("gas_today") or "",
-                       gas_month=apt.get("gas_month") or "", url=self.apt_url(apt_id),
+                       gas_month=apt.get("gas_month") or "", cost_today=apt.get("cost_today") or "",
+                       cost_month=apt.get("cost_month") or "", url=self.apt_url(apt_id),
                        code_kind=self.apt_tokens.kind(apt_id), pin_enabled=self.apt_pins.enabled(apt_id),
                        open_pages=self.watcher_count(watch_key(apt_id)))
         return out
@@ -171,7 +175,7 @@ class ApartmentsMixin:
         """Admin: name, thermostat, Tuya id, frost point, access, gas sensors and their visibility."""
         apt = self._apt(apt_id)
         changes: dict = {}
-        for key in ("name", "climate", "tuya_id", "gas_today", "gas_month"):
+        for key in ("name", "climate", "tuya_id", *GAS_KEYS):
             if key in data:
                 changes[key] = str(data[key] or "").strip()
         if "name" in changes and not changes["name"]:

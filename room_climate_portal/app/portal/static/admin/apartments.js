@@ -84,7 +84,7 @@
   }
   function gasLine(a) {
     var g = a.gas || {}, f = function (x) { return x ? num(x.value) + " " + esc(x.unit) : "–"; };
-    return "Azi " + f(g.today) + " · luna aceasta " + f(g.month);
+    return "Azi " + f(g.today) + " · luna aceasta " + f(g.month) + "<br>Cost azi " + f(g.cost_today) + " · luna aceasta " + f(g.cost_month);
   }
   function programTable(a) {
     var p = a.program || [];
@@ -129,6 +129,9 @@
         '<div class="apt-box"><h4>Consum de gaz</h4>' +
           '<label class="small">Azi<select data-gas="gas_today">' + options(DATA.sensors, a.gas_today, "— niciun senzor —") + "</select></label>" +
           '<label class="small">Luna aceasta<select data-gas="gas_month">' + options(DATA.sensors, a.gas_month, "— niciun senzor —") + "</select></label>" +
+          '<label class="small">Cost azi<select data-gas="cost_today">' + options(DATA.sensors, a.cost_today, "— niciun senzor —") + "</select></label>" +
+          '<label class="small">Cost luna aceasta<select data-gas="cost_month">' + options(DATA.sensors, a.cost_month, "— niciun senzor —") + "</select></label>" +
+          '<p class="muted small">Senzorii add-on-ului: sensor.facturare_&lt;unitate&gt;_gaz_azi / _gaz_luna (kWh) și _cost_azi / _cost_luna (RON).</p>' +
           '<label class="chk"><input type="checkbox" data-gas-on' + (a.gas_enabled ? " checked" : "") + "> Arată locatarilor</label>" +
           '<p class="muted small">' + gasLine(a) + "</p></div>" +
       "</div>" +

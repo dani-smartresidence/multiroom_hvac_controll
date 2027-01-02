@@ -51,6 +51,7 @@ async def main() -> None:
             asyncio.create_task(portal.schedule_loop()),
             asyncio.create_task(portal.hold_loop()),
             asyncio.create_task(portal.datalog_loop()),
+            asyncio.create_task(portal.billing_loop()),
         ]
         await stop.wait()
         await ha.stop()
